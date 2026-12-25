@@ -91,7 +91,122 @@ PALETTES = {
     },
 }
 
+LANGUAGES = {"en": "English", "ru": "Russian"}
+ENGLISH = {
+    'Закат': 'Sunset',
+    'Полночь': 'Midnight',
+    'Графит': 'Graphite',
+    'Хвоя': 'Pine',
+    'Лаванда': 'Lavender',
+    'Медь': 'Copper',
+    'Океан': 'Ocean',
+    'Слива': 'Plum',
+    'Арктика': 'Arctic',
+    'Песок': 'Sand',
+    'Без проекта': 'No project',
+    'Цвета темы должны быть записаны в формате #RRGGBB.': 'Theme colors must use the #RRGGBB format.',
+    'В теме некорректно указано название шрифта.': 'The theme contains an invalid font name.',
+    'В теме некорректно указано значение {key}.': 'The theme contains an invalid value for {key}.',
+    'Не удалось открыть картинку. Выберите доступный файл PNG, JPEG, BMP, GIF или TIFF.': 'Could not open the image. Choose a readable PNG, JPEG, BMP, GIF, or TIFF file.',
+    'Файл темы превышает 12 МиБ.': 'The theme file is larger than 12 MiB.',
+    'Выберите JSON-файл темы виджета версии 1.': 'Choose a version 1 widget theme JSON file.',
+    'Фоновая картинка в JSON повреждена.': 'The background image in the JSON file is invalid.',
+    'Заметки по чату': 'Chat notes',
+    'Не удалось сохранить заметку. Попробуйте закрыть виджет ещё раз.': 'Could not save your note. Try closing the widget again.',
+    ' · не удалось загрузить': ' · could not load',
+    ' · не удалось сохранить': ' · could not save',
+    'Файл фоновой картинки недоступен.': 'The background image file is unavailable.',
+    'Ожидание сессии…': 'Waiting for a session…',
+    'Открытый чат Codex': 'Open Codex chat',
+    'Ожидание локального журнала': 'Waiting for the local session log',
+    'Чат ChatGPT': 'ChatGPT chat',
+    'Нет открытого чата Codex': 'No Codex chat is open',
+    'Локальный счётчик недоступен': 'Local context count unavailable',
+    'Нет замера контекста': 'No context measurement',
+    '{count} токенов': '{count} tokens',
+    'Порог появится после определения окна': 'Waiting for the model’s context limit',
+    'Порог перехода': 'Context threshold',
+    'Порог перехода {count}': 'Context threshold: {count}',
+    'До перехода {count}': '{count} until threshold',
+    'Порог превышен на {count}': '{count} over threshold',
+    'Достигнут порог перехода': 'Threshold reached',
+    'Последний ход {change}': 'Last turn {change}',
+    'Сжатие {time:%d.%m %H:%M}': 'Compacted {time:%d %b %H:%M}',
+    'Контекст сжат': 'Context compacted',
+    'Настройки виджета Codex': 'Codex Widget Settings',
+    'Общие': 'General',
+    'Оформление': 'Appearance',
+    'Фон': 'Background',
+    'Темы': 'Themes',
+    'Токены': 'Tokens',
+    'Проценты окна': '% of context window',
+    'Все недавние чаты': 'All recent chats',
+    'Открытый чат': 'Open chat',
+    'Единицы порога': 'Threshold units',
+    'Повтор через сколько токенов': 'Repeat interval (tokens)',
+    'Уведомления для': 'Notify for',
+    'Поверх всех окон': 'Always on top',
+    'Показывать имя текущего чата': 'Show the current chat title',
+    'Запускать при старте Windows': 'Start with Windows',
+    'Язык интерфейса': 'Interface language',
+    'Настройки': 'Settings',
+    'Введите положительные целые числа. Процент порога должен быть от 1 до 100.': 'Enter positive whole numbers. The percentage threshold must be between 1 and 100.',
+    'Отмена': 'Cancel',
+    'Сохранить': 'Save',
+    'Начало градиента': 'Gradient start',
+    'Конец градиента': 'Gradient end',
+    'Фон карточки': 'Card background',
+    'Кнопки': 'Buttons',
+    'Основной текст': 'Primary text',
+    'Вторичный текст': 'Secondary text',
+    'Дорожка шкалы': 'Meter track',
+    'Заполнение': 'Meter fill',
+    'Предупреждение': 'Warning',
+    'Своя палитра': 'Custom palette',
+    'Размер шрифта должен быть от 8 до 18 пт.': 'Font size must be between 8 and 18 pt.',
+    'Палитра': 'Palette',
+    'Шрифт': 'Font',
+    'Размер, пт': 'Size (pt)',
+    'Радиус углов': 'Corner radius',
+    'Непрозрачность окна': 'Window opacity',
+    'Непрозрачность карточки': 'Card opacity',
+    'Матовое стекло': 'Frosted glass',
+    'Непрозрачность градиента или картинки': 'Gradient or image opacity',
+    'Масштаб': 'Zoom',
+    'Сдвиг по горизонтали': 'Horizontal offset',
+    'Сдвиг по вертикали': 'Vertical offset',
+    'Размытие': 'Blur',
+    'Затемнение картинки': 'Image dimming',
+    'Градиент': 'Gradient',
+    'Картинка из файла темы': 'Image from theme',
+    '{name} · файл отсутствует': '{name} · file missing',
+    'Фон виджета': 'Widget background',
+    'Выберите картинку для фона': 'Choose a background image',
+    'Картинки': 'Images',
+    'Выбрать картинку…': 'Choose image…',
+    'Вернуть градиент': 'Restore gradient',
+    'Сбросить кадрирование': 'Reset framing',
+    'Сохранить палитру': 'Save Palette',
+    'Название палитры': 'Palette name',
+    'Выберите свободное название длиной до 60 символов.': 'Choose an available name with up to 60 characters.',
+    'Обновить палитру «{name}»?': 'Update the “{name}” palette?',
+    'Экспорт темы': 'Export Theme',
+    'Тема JSON': 'JSON theme',
+    'Тема сохранена в {name}.': 'Theme saved to {name}.',
+    'Импорт темы': 'Import Theme',
+    'Тема загружена в предпросмотр. Нажмите «Сохранить», чтобы применить её.': 'Theme preview loaded. Select Save to apply it.',
+    'Экспортировать тему в JSON…': 'Export theme as JSON…',
+    'Импортировать тему из JSON…': 'Import theme from JSON…',
+    'Codex: пора в новый чат': 'Codex: time for a new chat',
+}
+
+
+def translate(text: str, language: str) -> str:
+    return ENGLISH.get(text, text) if language == "en" else text
+
+
 DEFAULT_CFG = {
+    "language": "ru",
     **PALETTES["Закат"],
     "corner_radius": 18,
     "background_image": "",
@@ -128,7 +243,7 @@ THEME_FORMAT = "codex-context-widget-theme"
 THEME_FILE_LIMIT = 12 * 1024 * 1024
 
 
-def theme_values(data: dict) -> dict:
+def theme_values(data: dict, language: str = "ru") -> dict:
     theme = {key: data.get(key, DEFAULT_CFG[key]) for key in THEME_KEYS}
     if not all(isinstance(theme[key], str) and re.fullmatch(r"#[a-fA-F0-9]{6}", theme[key])
                for key in PALETTES["Закат"]):
@@ -143,7 +258,8 @@ def theme_values(data: dict) -> dict:
         value = theme[key]
         numeric_types = (int,) if key in ("corner_radius", "font_size", "image_blur", "card_blur") else (int, float)
         if type(value) not in numeric_types or not low <= value <= high:
-            raise ValueError(f"В теме некорректно указано значение {key}.")
+            message = translate("В теме некорректно указано значение {key}.", language)
+            raise ValueError(message.format(key=key))
     return theme
 
 
@@ -208,7 +324,10 @@ def load_cfg() -> dict:
         ):
             if saved.get(key) == old_default:
                 saved.pop(key)
-    return DEFAULT_CFG | saved
+    cfg = DEFAULT_CFG | saved
+    if not isinstance(cfg["language"], str) or cfg["language"] not in LANGUAGES:
+        cfg["language"] = DEFAULT_CFG["language"]
+    return cfg
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -298,12 +417,12 @@ def load_projects() -> tuple[dict[str, str], dict[str, str]]:
     return assigned, labels
 
 
-def resolve_project_label(thread_id: str, cwd: str, projects: tuple[dict, dict]) -> str:
+def resolve_project_label(thread_id: str, cwd: str, projects: tuple[dict, dict], empty_label="Без проекта") -> str:
     assigned, labels = projects
     if thread_id in assigned:
         return assigned[thread_id]
     if not cwd:
-        return "Без проекта"
+        return empty_label
     ncwd = norm_path(cwd)
     matches = (
         root for root in labels
@@ -351,8 +470,11 @@ def shorten(text: str, size: int) -> str:
     return text if len(text) <= size else text[:size - 1] + "…"
 
 
-def token_text(tokens: int) -> str:
-    return f"{tokens / 1000:.1f}".removesuffix(".0").replace(".", ",") + "k" if tokens >= 1000 else str(tokens)
+def token_text(tokens: int, language: str = "ru") -> str:
+    if tokens < 1000:
+        return str(tokens)
+    value = f"{tokens / 1000:.1f}".removesuffix(".0")
+    return (value.replace(".", ",") if language == "ru" else value) + "k"
 
 
 def file_stamp(path: Path) -> tuple | None:
@@ -811,13 +933,13 @@ def background_png(image: BackgroundImage) -> bytes:
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def read_theme_file(path: Path) -> tuple[dict, bytes | None]:
+def read_theme_file(path: Path, language: str = "ru") -> tuple[dict, bytes | None]:
     if path.stat().st_size > THEME_FILE_LIMIT:
         raise ValueError("Файл темы превышает 12 МиБ.")
     data = read_json(path)
     if data.get("format") != THEME_FORMAT or data.get("version") != 1 or not isinstance(data.get("theme"), dict):
         raise ValueError("Выберите JSON-файл темы виджета версии 1.")
-    theme = theme_values(data["theme"])
+    theme = theme_values(data["theme"], language)
     encoded = data.get("image_png")
     if encoded is None:
         return theme, None
@@ -972,7 +1094,6 @@ class CodexWidget:
         self.note_load_error = False
         self.pending_notes = {}
         self.note_save_job = None
-        self.note_width = 0
         self.minimized = False
         self.drag_offset = (0, 0)
         self.moving_window = False
@@ -1010,14 +1131,13 @@ class CodexWidget:
         self.settings_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_cfg)
         self.minimize_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_minimize)
 
-        self.note_caption = self.canvas.create_text(0, 0, anchor="nw", text="Заметки по чату")
+        self.note_caption = self.canvas.create_text(0, 0, anchor="nw", text=self.tr("Заметки по чату"))
         self.note_editor = tk.Text(
             self.canvas, wrap="word", undo=True, width=1, height=1,
             relief="flat", borderwidth=0, highlightthickness=1, padx=8, pady=6,
         )
         self.note_item = self.canvas.create_window(0, 0, anchor="nw", window=self.note_editor)
         self.note_editor.bind("<<Modified>>", self.on_note_modified)
-        self.note_editor.bind("<Configure>", self.on_note_resize)
 
         self.canvas.bind("<Configure>", self.on_canvas_resize)
         self.canvas.bind("<Motion>", self.update_resize_cursor)
@@ -1032,10 +1152,16 @@ class CodexWidget:
         self.tick()
         self.root.after(DESKTOP_POLL_MS, self.poll_desktop_route)
 
+    def tr(self, text: str) -> str:
+        return translate(text, self.cfg["language"])
+
+    def format_tokens(self, count: int) -> str:
+        return token_text(count, self.cfg["language"])
+
     def close(self):
         self.remember_note()
         if not self.flush_notes():
-            messagebox.showerror("Заметки по чату", "Не удалось сохранить заметку. Попробуйте закрыть виджет ещё раз.", parent=self.root)
+            messagebox.showerror(self.tr("Заметки по чату"), self.tr("Не удалось сохранить заметку. Попробуйте закрыть виджет ещё раз."), parent=self.root)
             return
         if self.desktop_backdrop is not None:
             self.desktop_backdrop.close()
@@ -1100,11 +1226,11 @@ class CodexWidget:
         self.update_note_caption()
 
     def update_note_caption(self):
-        label = "Заметки по чату"
+        label = self.tr("Заметки по чату")
         if self.note_load_error:
-            label += " · не удалось загрузить"
+            label += self.tr(" · не удалось загрузить")
         elif self.note_thread in self.pending_notes and self.note_save_job is None:
-            label += " · не удалось сохранить"
+            label += self.tr(" · не удалось сохранить")
         self.canvas.itemconfigure(self.note_caption, text=label)
 
     def remember_note(self):
@@ -1126,10 +1252,25 @@ class CodexWidget:
             self.note_save_job = self.root.after(500, self.flush_notes)
         self.layout_card()
 
-    def on_note_resize(self, event):
-        if event.width != self.note_width:
-            self.note_width = event.width
-            self.root.after_idle(self.layout_card)
+    def note_rows(self, width: int) -> int:
+        font = self.fonts["budget"][1]
+        rows = 0
+        for line in self.note_value.split("\n", 12):
+            rows += 1
+            occupied = 0
+            for word in re.findall(r"\S+\s*|\s+", line.expandtabs()):
+                pixels = font.measure(word)
+                if occupied and occupied + pixels > width:
+                    rows += 1
+                    occupied = 0
+                extra = max(0, pixels - 1) // width
+                rows += extra
+                occupied += pixels - extra * width
+                if rows >= 12:
+                    return 12
+            if rows >= 12:
+                return 12
+        return max(4, rows)
 
     def flush_notes(self) -> bool:
         if self.note_save_job is not None:
@@ -1382,10 +1523,8 @@ class CodexWidget:
         note_top = y + 14 + self.fonts["budget"][1].metrics("linespace") + 5
         row_height = self.fonts["budget"][1].metrics("linespace")
         if notes_visible:
-            display_lines = self.note_editor.count("1.0", "end-1c", "displaylines")
-            rows = max(4, min(12, 1 + (display_lines[0] if display_lines else 0)))
-            if requested_height is not None:
-                rows = 3
+            editor_width = max(1, width - 2 * margin - 18)
+            rows = self.note_rows(editor_width) if requested_height is None else 3
             min_height = note_top + rows * row_height + 14 + margin
         else:
             min_height = y + margin
@@ -1418,7 +1557,7 @@ class CodexWidget:
         return self.logs.get(self.selected_path)
 
     def display_names(self, session: SessionLog) -> tuple[str, str]:
-        project = resolve_project_label(session.thread_id, session.cwd, self.projects)
+        project = resolve_project_label(session.thread_id, session.cwd, self.projects, self.tr("Без проекта"))
         return project, session.title(self.names)
 
     def render_scale(self, start: int, end: int, y: int):
@@ -1448,17 +1587,18 @@ class CodexWidget:
         cfg = self.style_cfg
         ink, muted = cfg["text_color"], cfg["muted_color"]
         self.load_note_for_chat()
+        self.update_note_caption()
         if session is None:
-            title = "Ожидание сессии…"
+            title = self.tr("Ожидание сессии…")
             chat = ""
             note = ""
             if self.desktop_thread:
-                title = self.projects[0].get(self.desktop_thread, "Открытый чат Codex")
+                title = self.projects[0].get(self.desktop_thread, self.tr("Открытый чат Codex"))
                 chat = self.names.get(self.desktop_thread, "") if cfg["show_chat_name"] else ""
-                note = "Ожидание локального журнала"
+                note = self.tr("Ожидание локального журнала")
             elif self.desktop_route is not None:
-                title = "Чат ChatGPT" if self.note_thread else "Нет открытого чата Codex"
-                note = "Локальный счётчик недоступен"
+                title = self.tr("Чат ChatGPT") if self.note_thread else self.tr("Нет открытого чата Codex")
+                note = self.tr("Локальный счётчик недоступен")
             self.lines = {
                 "project": (title, ink), "chat": (chat, muted),
                 "stats": ("—", ink), "budget": (note, muted), "details": ("", muted),
@@ -1471,33 +1611,33 @@ class CodexWidget:
         over = tokens is not None and limit is not None and tokens >= limit
         project, chat_name = self.display_names(session)
         if tokens is None:
-            stats = "Нет замера контекста"
+            stats = self.tr("Нет замера контекста")
         elif capacity:
-            stats = f"{token_text(tokens)} / {token_text(capacity)} ({tokens / capacity:.0%})"
+            stats = f"{self.format_tokens(tokens)} / {self.format_tokens(capacity)} ({tokens / capacity:.0%})"
         else:
-            stats = f"{token_text(tokens)} токенов"
+            stats = self.tr("{count} токенов").format(count=self.format_tokens(tokens))
 
         if limit is None:
-            budget = "Порог появится после определения окна"
+            budget = self.tr("Порог появится после определения окна")
         elif tokens is None:
-            budget = f"Порог перехода {token_text(limit)}"
+            budget = self.tr("Порог перехода {count}").format(count=self.format_tokens(limit))
         elif tokens < limit:
-            budget = f"До перехода {token_text(limit - tokens)}"
+            budget = self.tr("До перехода {count}").format(count=self.format_tokens(limit - tokens))
         elif tokens > limit:
-            budget = f"Порог превышен на {token_text(tokens - limit)}"
+            budget = self.tr("Порог превышен на {count}").format(count=self.format_tokens(tokens - limit))
         else:
-            budget = "Достигнут порог перехода"
+            budget = self.tr("Достигнут порог перехода")
 
         details = []
         if session.turn_delta is not None:
             sign = "+" if session.turn_delta >= 0 else "−"
-            details.append(f"Последний ход {sign}{token_text(abs(session.turn_delta))}")
+            details.append(self.tr("Последний ход {change}").format(change=sign + self.format_tokens(abs(session.turn_delta))))
         if session.compacted_at:
             try:
                 local_time = datetime.fromisoformat(session.compacted_at).astimezone()
-                details.append(f"Сжатие {local_time:%d.%m %H:%M}")
+                details.append(self.tr("Сжатие {time:%d.%m %H:%M}").format(time=local_time))
             except ValueError:
-                details.append("Контекст сжат")
+                details.append(self.tr("Контекст сжат"))
         self.lines = {
             "project": (project, ink),
             "chat": (chat_name if cfg["show_chat_name"] else "", muted),
@@ -1513,7 +1653,7 @@ class CodexWidget:
             self.settings.focus_set()
             return
         win = self.settings = tk.Toplevel(self.root)
-        win.title("Настройки виджета Codex")
+        win.title(self.tr("Настройки виджета Codex"))
         win.attributes("-topmost", True)
         win.resizable(False, False)
         tabs = ttk.Notebook(win)
@@ -1522,10 +1662,10 @@ class CodexWidget:
         appearance = ttk.Frame(tabs, padding=8)
         background_tab = ttk.Frame(tabs, padding=8)
         theme_tools = ttk.Frame(tabs, padding=12)
-        tabs.add(general, text="Общие")
-        tabs.add(appearance, text="Оформление")
-        tabs.add(background_tab, text="Фон")
-        tabs.add(theme_tools, text="Темы")
+        tabs.add(general, text=self.tr("Общие"))
+        tabs.add(appearance, text=self.tr("Оформление"))
+        tabs.add(background_tab, text=self.tr("Фон"))
+        tabs.add(theme_tools, text=self.tr("Темы"))
         read_theme, commit_theme = self.build_theme_editor(appearance, background_tab, theme_tools)
         pad = {"padx": 12, "pady": 6}
 
@@ -1538,15 +1678,15 @@ class CodexWidget:
         win.protocol("WM_DELETE_WINDOW", close_settings)
         win.bind("<Escape>", lambda _event: close_settings())
 
-        mode_labels = {"tokens": "Токены", "percent": "Проценты окна"}
-        scope_labels = {"recent": "Все недавние чаты", "selected": "Открытый чат"}
+        mode_labels = {"tokens": self.tr("Токены"), "percent": self.tr("Проценты окна")}
+        scope_labels = {"recent": self.tr("Все недавние чаты"), "selected": self.tr("Открытый чат")}
 
-        tk.Label(general, text="Единицы порога").grid(row=0, column=0, sticky="w", **pad)
+        tk.Label(general, text=self.tr("Единицы порога")).grid(row=0, column=0, sticky="w", **pad)
         var_mode = tk.StringVar(value=mode_labels[self.cfg["limit_mode"]])
         mode_picker = ttk.Combobox(general, textvariable=var_mode, values=list(mode_labels.values()), state="readonly")
         mode_picker.grid(row=0, column=1, **pad)
 
-        tk.Label(general, text="Порог перехода").grid(row=1, column=0, sticky="w", **pad)
+        tk.Label(general, text=self.tr("Порог перехода")).grid(row=1, column=0, sticky="w", **pad)
         var_limit = tk.StringVar(value=str(self.cfg["limit"]))
         var_percent = tk.StringVar(value=str(self.cfg["limit_percent"]))
         limit_entry = tk.Entry(general, textvariable=var_limit, width=14)
@@ -1558,22 +1698,27 @@ class CodexWidget:
         mode_picker.bind("<<ComboboxSelected>>", show_limit_units)
         show_limit_units()
 
-        tk.Label(general, text="Повтор через сколько токенов").grid(row=2, column=0, sticky="w", **pad)
+        tk.Label(general, text=self.tr("Повтор через сколько токенов")).grid(row=2, column=0, sticky="w", **pad)
         var_repeat = tk.StringVar(value=str(self.cfg["repeat_step"]))
         tk.Entry(general, textvariable=var_repeat, width=14).grid(row=2, column=1, sticky="e", **pad)
 
-        tk.Label(general, text="Уведомления для").grid(row=3, column=0, sticky="w", **pad)
+        tk.Label(general, text=self.tr("Уведомления для")).grid(row=3, column=0, sticky="w", **pad)
         var_scope = tk.StringVar(value=scope_labels[self.cfg["notification_scope"]])
         ttk.Combobox(general, textvariable=var_scope, values=list(scope_labels.values()), state="readonly").grid(row=3, column=1, **pad)
 
         var_top = tk.BooleanVar(value=self.cfg["topmost"])
-        tk.Checkbutton(general, text="Поверх всех окон", variable=var_top).grid(row=4, column=0, columnspan=2, sticky="w", **pad)
+        tk.Checkbutton(general, text=self.tr("Поверх всех окон"), variable=var_top).grid(row=4, column=0, columnspan=2, sticky="w", **pad)
 
         var_name = tk.BooleanVar(value=self.cfg["show_chat_name"])
-        tk.Checkbutton(general, text="Показывать имя текущего чата", variable=var_name).grid(row=5, column=0, columnspan=2, sticky="w", **pad)
+        tk.Checkbutton(general, text=self.tr("Показывать имя текущего чата"), variable=var_name).grid(row=5, column=0, columnspan=2, sticky="w", **pad)
 
         var_auto = tk.BooleanVar(value=is_autostart_enabled())
-        tk.Checkbutton(general, text="Запускать при старте Windows", variable=var_auto).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
+        tk.Checkbutton(general, text=self.tr("Запускать при старте Windows"), variable=var_auto).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
+
+        tk.Label(general, text=self.tr("Язык интерфейса")).grid(row=7, column=0, sticky="w", **pad)
+        language_picker = ttk.Combobox(general, values=list(LANGUAGES.values()), state="readonly")
+        language_picker.current(list(LANGUAGES).index(self.cfg["language"]))
+        language_picker.grid(row=7, column=1, **pad)
 
         def save_and_close():
             try:
@@ -1583,13 +1728,13 @@ class CodexWidget:
                 if limit < 1 or not 1 <= percent <= 100 or repeat < 1:
                     raise ValueError
             except ValueError:
-                messagebox.showerror("Настройки", "Введите положительные целые числа. Процент порога должен быть от 1 до 100.", parent=win)
+                messagebox.showerror(self.tr("Настройки"), self.tr("Введите положительные целые числа. Процент порога должен быть от 1 до 100."), parent=win)
                 return
             try:
                 theme = read_theme()
                 commit_theme(theme)
             except (OSError, ValueError) as exc:
-                messagebox.showerror("Оформление", str(exc), parent=win)
+                messagebox.showerror(self.tr("Оформление"), self.tr(str(exc)), parent=win)
                 return
             self.cfg.update(theme)
             self.cfg["limit"] = limit
@@ -1599,23 +1744,24 @@ class CodexWidget:
             self.cfg["notification_scope"] = next(key for key, label in scope_labels.items() if label == var_scope.get())
             self.cfg["topmost"] = var_top.get()
             self.cfg["show_chat_name"] = var_name.get()
+            self.cfg["language"] = list(LANGUAGES)[language_picker.current()]
             set_autostart(var_auto.get())
             save_cfg(self.cfg)
             close_settings()
 
         actions = ttk.Frame(win, padding=12)
         actions.pack(fill="x")
-        ttk.Button(actions, text="Отмена", command=close_settings).pack(side="right")
-        ttk.Button(actions, text="Сохранить", command=save_and_close).pack(side="right", padx=(0, 8))
+        ttk.Button(actions, text=self.tr("Отмена"), command=close_settings).pack(side="right")
+        ttk.Button(actions, text=self.tr("Сохранить"), command=save_and_close).pack(side="right", padx=(0, 8))
 
     def build_theme_editor(self, parent, background_tab, theme_tools):
         pad = {"padx": 6, "pady": 4}
         palette_keys = {
-            "gradient_start": "Начало градиента", "gradient_end": "Конец градиента",
-            "bg_color": "Фон карточки", "control_color": "Кнопки",
-            "text_color": "Основной текст", "muted_color": "Вторичный текст",
-            "track_color": "Дорожка шкалы", "accent_color": "Заполнение",
-            "warn_color": "Предупреждение",
+            "gradient_start": self.tr("Начало градиента"), "gradient_end": self.tr("Конец градиента"),
+            "bg_color": self.tr("Фон карточки"), "control_color": self.tr("Кнопки"),
+            "text_color": self.tr("Основной текст"), "muted_color": self.tr("Вторичный текст"),
+            "track_color": self.tr("Дорожка шкалы"), "accent_color": self.tr("Заполнение"),
+            "warn_color": self.tr("Предупреждение"),
         }
         colors = {key: self.cfg[key] for key in palette_keys}
         custom_palettes = {
@@ -1627,11 +1773,32 @@ class CodexWidget:
             choices = PALETTES | custom_palettes
             if choices.get(preferred) == colors:
                 return preferred
-            return next((name for name, theme in choices.items() if theme == colors), "Своя палитра")
+            return next((name for name, theme in choices.items() if theme == colors), "")
+
+        def palette_labels():
+            labels = {}
+            reserved = set(custom_palettes)
+            for name in (*PALETTES, ""):
+                display = self.tr(name or "Своя палитра")
+                while display in reserved:
+                    display += " ·"
+                reserved.add(display)
+                labels[name] = display
+            labels.update({name: name for name in custom_palettes})
+            return labels
+
+        def palette_values():
+            return [display for name, display in palette_labels().items() if name]
+
+        def selected_palette():
+            return next((name for name, display in palette_labels().items() if display == palette.get()), "")
+
+        def show_palette(name):
+            palette.set(palette_labels()[name])
 
         swatches = {}
         pending_image = None
-        palette = tk.StringVar(value=matching_palette(self.cfg["palette_name"]))
+        palette = tk.StringVar(value=palette_labels()[matching_palette(self.cfg["palette_name"])])
         family = tk.StringVar(value=self.cfg["font_family"])
         font_size = tk.StringVar(value=str(self.cfg["font_size"]))
         radius = tk.DoubleVar(value=self.cfg["corner_radius"])
@@ -1669,7 +1836,7 @@ class CodexWidget:
                 "glass_tint": round(glass_tint.get(), 2),
                 "card_opacity": round(card_opacity.get(), 2),
                 "custom_palettes": custom_palettes,
-                "palette_name": palette.get(),
+                "palette_name": selected_palette(),
             }
 
         def preview(*_args):
@@ -1684,7 +1851,7 @@ class CodexWidget:
                 swatch.configure(bg=colors[key], activebackground=colors[key])
 
         def choose_palette(_event):
-            theme = (PALETTES | custom_palettes).get(palette.get())
+            theme = (PALETTES | custom_palettes).get(selected_palette())
             if theme:
                 colors.update(theme)
                 update_swatches()
@@ -1695,14 +1862,14 @@ class CodexWidget:
             if color:
                 colors[key] = color
                 swatches[key].configure(bg=color, activebackground=color)
-                palette.set("Своя палитра")
+                show_palette("")
                 preview()
 
-        ttk.Label(parent, text="Палитра").grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(parent, text=self.tr("Палитра")).grid(row=0, column=0, sticky="w", **pad)
         palette_controls = ttk.Frame(parent)
         palette_controls.grid(row=0, column=1, columnspan=3, sticky="ew", **pad)
         picker = ttk.Combobox(palette_controls, textvariable=palette,
-                              values=list(PALETTES | custom_palettes), state="readonly")
+                              values=palette_values(), state="readonly")
         picker.pack(side="left", fill="x", expand=True)
         picker.bind("<<ComboboxSelected>>", choose_palette)
 
@@ -1716,11 +1883,11 @@ class CodexWidget:
             swatches[key] = swatch
 
         ttk.Separator(parent).grid(row=6, column=0, columnspan=4, sticky="ew", pady=6)
-        ttk.Label(parent, text="Шрифт").grid(row=7, column=0, sticky="w", **pad)
+        ttk.Label(parent, text=self.tr("Шрифт")).grid(row=7, column=0, sticky="w", **pad)
         families = sorted(set(tkfont.families(self.root)) | {family.get()}, key=str.casefold)
         font_picker = ttk.Combobox(parent, textvariable=family, values=families, state="readonly")
         font_picker.grid(row=7, column=1, columnspan=3, sticky="ew", **pad)
-        ttk.Label(parent, text="Размер, пт").grid(row=8, column=0, sticky="w", **pad)
+        ttk.Label(parent, text=self.tr("Размер, пт")).grid(row=8, column=0, sticky="w", **pad)
         ttk.Spinbox(parent, textvariable=font_size, from_=8, to=18, width=6).grid(row=8, column=1, sticky="w", **pad)
 
         def add_slider(container, row, label, var, start, end, format_value, step=0.01):
@@ -1766,11 +1933,11 @@ class CodexWidget:
 
         percent = lambda value: f"{value:.0%}"
         pixels = lambda value: f"{round(value)} px"
-        add_slider(parent, 9, "Радиус углов", radius, 0, 32, pixels, step=1)
-        add_slider(parent, 10, "Непрозрачность окна", alpha, 0.25, 1, percent)
-        add_slider(parent, 11, "Непрозрачность карточки", card_opacity, 0, 1, percent)
-        add_slider(parent, 12, "Матовое стекло", card_blur, 0, 32, pixels, step=1)
-        add_slider(parent, 13, "Непрозрачность градиента или картинки", glass_tint, 0, 1, percent)
+        add_slider(parent, 9, self.tr("Радиус углов"), radius, 0, 32, pixels, step=1)
+        add_slider(parent, 10, self.tr("Непрозрачность окна"), alpha, 0.25, 1, percent)
+        add_slider(parent, 11, self.tr("Непрозрачность карточки"), card_opacity, 0, 1, percent)
+        add_slider(parent, 12, self.tr("Матовое стекло"), card_blur, 0, 32, pixels, step=1)
+        add_slider(parent, 13, self.tr("Непрозрачность градиента или картинки"), glass_tint, 0, 1, percent)
 
         background_tab.columnconfigure(1, weight=1)
         background_tab.columnconfigure(2, weight=1)
@@ -1779,37 +1946,37 @@ class CodexWidget:
             return f"{offset:+d}%" if offset else "0%"
 
         background_controls = [
-            add_slider(background_tab, 3, "Масштаб", image_zoom, 1, 3, percent),
-            add_slider(background_tab, 4, "Сдвиг по горизонтали", image_x, 0, 1, offset_percent),
-            add_slider(background_tab, 5, "Сдвиг по вертикали", image_y, 0, 1, offset_percent),
-            add_slider(background_tab, 6, "Размытие", image_blur, 0, 24, pixels, step=1),
-            add_slider(background_tab, 7, "Затемнение картинки", dimming, 0, 1, percent),
+            add_slider(background_tab, 3, self.tr("Масштаб"), image_zoom, 1, 3, percent),
+            add_slider(background_tab, 4, self.tr("Сдвиг по горизонтали"), image_x, 0, 1, offset_percent),
+            add_slider(background_tab, 5, self.tr("Сдвиг по вертикали"), image_y, 0, 1, offset_percent),
+            add_slider(background_tab, 6, self.tr("Размытие"), image_blur, 0, 24, pixels, step=1),
+            add_slider(background_tab, 7, self.tr("Затемнение картинки"), dimming, 0, 1, percent),
         ]
 
         def image_label():
             filename = image_file.get()
             if not filename:
-                return "Градиент"
+                return self.tr("Градиент")
             if pending_image and filename == str(pending_image[0]):
-                return "Картинка из файла темы"
+                return self.tr("Картинка из файла темы")
             name = shorten(Path(filename).name, 40)
-            return name if Path(filename).is_file() else f"{name} · файл отсутствует"
+            return name if Path(filename).is_file() else self.tr("{name} · файл отсутствует").format(name=name)
 
         image_caption = ttk.Label(background_tab, text=image_label())
         image_caption.grid(row=0, column=1, columnspan=3, sticky="w", **pad)
-        ttk.Label(background_tab, text="Фон виджета").grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(background_tab, text=self.tr("Фон виджета")).grid(row=0, column=0, sticky="w", **pad)
 
         def choose_image():
             filename = filedialog.askopenfilename(
-                parent=parent.winfo_toplevel(), title="Выберите картинку для фона",
-                filetypes=[("Картинки", "*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff")],
+                parent=parent.winfo_toplevel(), title=self.tr("Выберите картинку для фона"),
+                filetypes=[(self.tr("Картинки"), "*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff")],
             )
             if not filename:
                 return
             try:
                 self.background(filename)
             except ValueError as exc:
-                messagebox.showerror("Фон виджета", str(exc), parent=parent.winfo_toplevel())
+                messagebox.showerror(self.tr("Фон виджета"), self.tr(str(exc)), parent=parent.winfo_toplevel())
                 return
             if not image_file.get() and card_opacity.get() == 1:
                 card_opacity.set(0.25)
@@ -1832,12 +1999,12 @@ class CodexWidget:
             update_image_controls()
             preview()
 
-        ttk.Button(background_tab, text="Выбрать картинку…", command=choose_image).grid(
+        ttk.Button(background_tab, text=self.tr("Выбрать картинку…"), command=choose_image).grid(
             row=1, column=0, columnspan=2, sticky="w", **pad,
         )
-        clear_image = ttk.Button(background_tab, text="Вернуть градиент", command=lambda: image_file.set(""))
+        clear_image = ttk.Button(background_tab, text=self.tr("Вернуть градиент"), command=lambda: image_file.set(""))
         clear_image.grid(row=1, column=2, columnspan=2, sticky="w", **pad)
-        reset_image = ttk.Button(background_tab, text="Сбросить кадрирование", command=reset_framing)
+        reset_image = ttk.Button(background_tab, text=self.tr("Сбросить кадрирование"), command=reset_framing)
         reset_image.grid(row=8, column=0, columnspan=3, sticky="w", **pad)
         update_image_controls()
         image_file.trace_add("write", update_image)
@@ -1850,30 +2017,31 @@ class CodexWidget:
         status.grid(row=3, column=0, sticky="w", pady=(8, 0))
 
         def save_palette():
-            prompt = simpledialog.askstring("Сохранить палитру", "Название палитры", parent=dialog)
+            prompt = simpledialog.askstring(self.tr("Сохранить палитру"), self.tr("Название палитры"), parent=dialog)
             name = prompt.strip() if prompt else ""
             if not name:
                 return
-            if len(name) > 60 or name in PALETTES or name == "Своя палитра":
-                messagebox.showerror("Палитра", "Выберите свободное название длиной до 60 символов.", parent=dialog)
+            if len(name) > 60 or name in PALETTES or name in ("Своя палитра", self.tr("Своя палитра")):
+                messagebox.showerror(self.tr("Палитра"), self.tr("Выберите свободное название длиной до 60 символов."), parent=dialog)
                 return
             if name in custom_palettes and not messagebox.askyesno(
-                "Палитра", f"Обновить палитру «{name}»?", parent=dialog,
+                self.tr("Палитра"), self.tr("Обновить палитру «{name}»?").format(name=name), parent=dialog,
             ):
                 return
             custom_palettes[name] = dict(colors)
-            picker.configure(values=list(PALETTES | custom_palettes))
-            palette.set(name)
+            picker.configure(values=palette_values())
+            show_palette(name)
+
         def delete_palette():
-            name = palette.get()
+            name = selected_palette()
             if name in PALETTES or name not in custom_palettes:
                 return
             del custom_palettes[name]
-            picker.configure(values=list(PALETTES | custom_palettes))
-            palette.set(matching_palette())
+            picker.configure(values=palette_values())
+            show_palette(matching_palette())
 
         def update_palette_buttons(*_args):
-            remove_palette.configure(state="normal" if palette.get() in custom_palettes else "disabled")
+            remove_palette.configure(state="normal" if selected_palette() in custom_palettes else "disabled")
 
         ttk.Button(palette_controls, text="+", width=3, command=save_palette).pack(side="left", padx=(4, 0))
         remove_palette = ttk.Button(palette_controls, text="−", width=3, command=delete_palette)
@@ -1892,31 +2060,31 @@ class CodexWidget:
                 if image is not None:
                     document["image_png"] = base64.b64encode(background_png(image)).decode("ascii")
             except ValueError as exc:
-                messagebox.showerror("Экспорт темы", str(exc), parent=dialog)
+                messagebox.showerror(self.tr("Экспорт темы"), self.tr(str(exc)), parent=dialog)
                 return
             filename = filedialog.asksaveasfilename(
-                parent=dialog, title="Экспорт темы", defaultextension=".json",
-                initialfile="codex-widget-theme.json", filetypes=[("Тема JSON", "*.json")],
+                parent=dialog, title=self.tr("Экспорт темы"), defaultextension=".json",
+                initialfile="codex-widget-theme.json", filetypes=[(self.tr("Тема JSON"), "*.json")],
             )
             if filename:
                 try:
                     write_json(Path(filename), document)
-                    status.configure(text=f"Тема сохранена в {Path(filename).name}.")
+                    status.configure(text=self.tr("Тема сохранена в {name}.").format(name=Path(filename).name))
                 except OSError as exc:
-                    messagebox.showerror("Экспорт темы", str(exc), parent=dialog)
+                    messagebox.showerror(self.tr("Экспорт темы"), self.tr(str(exc)), parent=dialog)
 
         def import_theme():
             nonlocal pending_image
             filename = filedialog.askopenfilename(
-                parent=dialog, title="Импорт темы", filetypes=[("Тема JSON", "*.json")],
+                parent=dialog, title=self.tr("Импорт темы"), filetypes=[(self.tr("Тема JSON"), "*.json")],
             )
             if not filename:
                 return
             try:
-                theme, png = read_theme_file(Path(filename))
+                theme, png = read_theme_file(Path(filename), self.cfg["language"])
                 image = load_background_image(None, png) if png is not None else None
             except (OSError, ValueError) as exc:
-                messagebox.showerror("Импорт темы", str(exc), parent=dialog)
+                messagebox.showerror(self.tr("Импорт темы"), self.tr(str(exc)), parent=dialog)
                 return
             pending_image = None
             self.preview_image = None
@@ -1927,7 +2095,7 @@ class CodexWidget:
                 self.preview_image = (str(target), image)
             colors.update({key: theme[key] for key in palette_keys})
             update_swatches()
-            palette.set(matching_palette())
+            show_palette(matching_palette())
             imported_font = theme["font_family"]
             font_picker.configure(values=sorted(set(families) | {imported_font}, key=str.casefold))
             family.set(imported_font)
@@ -1943,7 +2111,7 @@ class CodexWidget:
             glass_tint.set(theme["glass_tint"])
             card_opacity.set(theme["card_opacity"])
             image_file.set(str(pending_image[0]) if pending_image else "")
-            app_status = "Тема загружена в предпросмотр. Нажмите «Сохранить», чтобы применить её."
+            app_status = self.tr("Тема загружена в предпросмотр. Нажмите «Сохранить», чтобы применить её.")
             status.configure(text=app_status)
 
         def commit_theme(theme: dict):
@@ -1964,8 +2132,8 @@ class CodexWidget:
                     temporary.unlink(missing_ok=True)
 
         for row, title, action in (
-            (0, "Экспортировать тему в JSON…", export_theme),
-            (1, "Импортировать тему из JSON…", import_theme),
+            (0, self.tr("Экспортировать тему в JSON…"), export_theme),
+            (1, self.tr("Импортировать тему из JSON…"), import_theme),
         ):
             ttk.Button(theme_tools, text=title, command=action).grid(row=row, column=0, sticky="w", pady=4)
         return read_theme, commit_theme
@@ -2092,11 +2260,11 @@ class CodexWidget:
                     and tokens < previous_tokens + self.cfg["repeat_step"]):
                 continue
             project, chat_name = self.display_names(session)
-            stats = token_text(tokens)
+            stats = self.format_tokens(tokens)
             if capacity:
-                stats += f" / {token_text(capacity)} ({tokens / capacity:.0%})"
+                stats += f" / {self.format_tokens(capacity)} ({tokens / capacity:.0%})"
             try:
-                send_toast("Codex: пора в новый чат", f"{shorten(project, 34)} · {shorten(chat_name, 42)}\n{stats}")
+                send_toast(self.tr("Codex: пора в новый чат"), f"{shorten(project, 34)} · {shorten(chat_name, 42)}\n{stats}")
             except OSError:
                 continue
             self.notifications.pop(session.key, None)
