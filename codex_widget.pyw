@@ -29,6 +29,7 @@ INDEX_PATH = CODEX_DIR / "session_index.jsonl"
 GLOBAL_STATE_PATH = CODEX_DIR / ".codex-global-state.json"
 CFG_PATH = CODEX_DIR / "widget_settings.json"
 NOTIFICATIONS_PATH = CODEX_DIR / "widget_notifications.json"
+NOTES_PATH = CODEX_DIR / "widget_notes.sqlite"
 POLL_MS = 2500
 DESKTOP_POLL_MS = 400
 ACTIVE_SECONDS = 3600
@@ -247,6 +248,20 @@ def send_toast(title: str, body: str) -> None:
 
 def load_projects() -> tuple[dict[str, str], dict[str, str]]:
     data = read_json(GLOBAL_STATE_PATH)
+    try:
+        uri = DESKTOP_STATE_PATH.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
+            rows = db.execute(
+                """SELECT key, value FROM settings WHERE scope = 'global'
+                   AND key IN ('local-projects', 'thread-project-assignments', 'electron-workspace-root-labels')"""
+            ).fetchall()
+        for key, value in rows:
+            try:
+                data[key] = json.loads(value)
+            except ValueError:
+                continue
+    except sqlite3.Error:
+        pass
     labels = {}
     project_names = {}
     for project_id, record in json_object(data.get("local-projects")).items():
@@ -487,17 +502,25 @@ def notification_limit(cfg: dict, capacity: int | None) -> int | None:
     return cfg["limit"]
 
 
-def handoff_prompt(session: SessionLog, project: str, chat_name: str) -> str:
-    return (
-        "Подготовь краткую передачу работы для нового чата Codex.\n\n"
-        f"Проект — {project}\n"
-        f"Текущий чат — {chat_name}\n"
-        f"Рабочая папка — {session.cwd or 'не указана'}\n\n"
-        "Укажи цель, согласованные решения и ограничения, что сделано, какие файлы "
-        "изменены и чем проверен результат. Отдельно укажи открытые задачи, "
-        "блокеры и следующий шаг. Отметь, что ещё требует проверки. "
-        "Верни текст, который можно вставить первым сообщением в новый чат."
-    )
+def read_chat_note(thread_id: str) -> str:
+    if not NOTES_PATH.exists():
+        return ""
+    with closing(sqlite3.connect(NOTES_PATH.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+        row = db.execute("SELECT text FROM notes WHERE thread_id = ?", (thread_id,)).fetchone()
+    return row[0] if row else ""
+
+
+def save_chat_notes(pending: dict[str, str]):
+    with closing(sqlite3.connect(NOTES_PATH, timeout=0.2)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS notes (thread_id TEXT PRIMARY KEY, text TEXT NOT NULL)")
+        for thread_id, text in pending.items():
+            if text:
+                db.execute(
+                    "INSERT INTO notes VALUES (?, ?) ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text",
+                    (thread_id, text),
+                )
+            else:
+                db.execute("DELETE FROM notes WHERE thread_id = ?", (thread_id,))
 
 
 def corner_distance(x: int, y: int, width: int, height: int, radius: int) -> float:
@@ -944,15 +967,21 @@ class CodexWidget:
         self.desktop_route = None
         self.desktop_thread = None
         self.desktop_log = None
-        self.feedback_timer = None
+        self.note_thread = None
+        self.note_value = ""
+        self.note_load_error = False
+        self.pending_notes = {}
+        self.note_save_job = None
+        self.note_width = 0
+        self.minimized = False
         self.drag_offset = (0, 0)
         self.moving_window = False
-        self.sessions_cache: list[SessionLog] = []
         self.selected_path: Path | None = None
-        self.pinned_manual: bool = False
 
         self.root = tk.Tk()
+        self.root.title("Codex Context Watcher")
         self.root.overrideredirect(True)
+        self.root.bind("<Map>", self.on_restore)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.geometry(f"+{self.cfg['x']}+{self.cfg['y']}")
         self.rounded_window = sys.platform == "win32"
@@ -975,32 +1004,27 @@ class CodexWidget:
         self.btn_cfg = tk.Label(self.canvas, text=" ⚙ ", cursor="hand2")
         self.btn_cfg.bind("<Button-1>", lambda _event: self.open_settings())
 
-        self.nav_frame = tk.Frame(self.canvas)
-        self.btn_prev = tk.Label(self.nav_frame, text="◀", cursor="hand2", width=2, padx=1)
-        self.btn_prev.pack(side="left")
-        self.btn_prev.bind("<Button-1>", lambda _event: self.step_chat(-1))
-        self.lbl_idx = tk.Label(self.nav_frame, text="Авто", cursor="hand2", width=11, padx=1)
-        self.lbl_idx.pack(side="left")
-        self.lbl_idx.bind("<Button-1>", self.open_chat_menu)
-        self.btn_next = tk.Label(self.nav_frame, text="▶", cursor="hand2", width=2, padx=1)
-        self.btn_next.pack(side="left")
-        self.btn_next.bind("<Button-1>", lambda _event: self.step_chat(1))
-
-        self.btn_handoff = tk.Button(
-            self.canvas, text="Скопировать заготовку перехода", relief="flat", borderwidth=0,
-            highlightthickness=0, padx=10, pady=4, cursor="hand2", command=self.copy_handoff,
-        )
+        self.btn_minimize = tk.Label(self.canvas, text=" − ", cursor="hand2")
+        self.btn_minimize.bind("<Button-1>", lambda _event: self.minimize())
         self.close_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_close)
         self.settings_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_cfg)
-        self.nav_item = self.canvas.create_window(0, 0, anchor="ne", window=self.nav_frame)
-        self.handoff_item = self.canvas.create_window(0, 0, anchor="sw", window=self.btn_handoff)
+        self.minimize_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_minimize)
+
+        self.note_caption = self.canvas.create_text(0, 0, anchor="nw", text="Заметки по чату")
+        self.note_editor = tk.Text(
+            self.canvas, wrap="word", undo=True, width=1, height=1,
+            relief="flat", borderwidth=0, highlightthickness=1, padx=8, pady=6,
+        )
+        self.note_item = self.canvas.create_window(0, 0, anchor="nw", window=self.note_editor)
+        self.note_editor.bind("<<Modified>>", self.on_note_modified)
+        self.note_editor.bind("<Configure>", self.on_note_resize)
 
         self.canvas.bind("<Configure>", self.on_canvas_resize)
         self.canvas.bind("<Motion>", self.update_resize_cursor)
         self.canvas.bind("<Button-1>", self.start_drag)
         self.canvas.bind("<B1-Motion>", self.on_drag)
         self.canvas.bind("<ButtonRelease-1>", self.end_drag)
-        for widget in (self.lbl_idx, self.btn_prev, self.btn_next, self.btn_cfg, self.btn_close, self.btn_handoff):
+        for widget in (self.btn_cfg, self.btn_close, self.btn_minimize):
             widget.bind("<Enter>", self.on_control_hover)
             widget.bind("<Leave>", self.on_control_hover)
         self.apply_style()
@@ -1009,9 +1033,117 @@ class CodexWidget:
         self.root.after(DESKTOP_POLL_MS, self.poll_desktop_route)
 
     def close(self):
+        self.remember_note()
+        if not self.flush_notes():
+            messagebox.showerror("Заметки по чату", "Не удалось сохранить заметку. Попробуйте закрыть виджет ещё раз.", parent=self.root)
+            return
         if self.desktop_backdrop is not None:
             self.desktop_backdrop.close()
         self.root.destroy()
+
+    def minimize(self):
+        if self.minimized:
+            return
+        self.minimized = True
+        if self.desktop_backdrop is not None:
+            self.desktop_backdrop.close()
+            self.desktop_backdrop = None
+        self.root.overrideredirect(False)
+        self.root.iconify()
+
+    def on_restore(self, event):
+        if event.widget is self.root and self.minimized and self.root.state() == "normal":
+            self.root.after_idle(self.restore_widget)
+
+    def restore_widget(self):
+        if self.root.state() != "normal" or not self.minimized:
+            return
+        self.minimized = False
+        self.root.overrideredirect(True)
+        self.backdrop_key = None
+        self.queue_backdrop()
+
+    def current_note_thread(self) -> str | None:
+        if self.desktop_thread is not None:
+            return self.desktop_thread
+        if self.desktop_route is not None:
+            match = re.fullmatch(r"/chatgpt/(?:c/)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?(?:[?#].*)?",
+                                 self.desktop_route, re.I)
+            if match:
+                return "chatgpt:" + match.group(1).lower()
+        return None
+
+    def load_note_for_chat(self):
+        thread_id = self.current_note_thread()
+        if thread_id == self.note_thread and not self.note_load_error:
+            return
+        if thread_id != self.note_thread:
+            self.remember_note()
+            self.flush_notes()
+        self.note_thread = thread_id
+        self.note_load_error = False
+        text = ""
+        if thread_id is not None:
+            try:
+                text = self.pending_notes[thread_id] if thread_id in self.pending_notes else read_chat_note(thread_id)
+            except (OSError, sqlite3.Error):
+                self.note_load_error = True
+
+        self.note_value = text
+        self.note_editor.configure(state="normal")
+        self.note_editor.delete("1.0", "end")
+        self.note_editor.insert("1.0", text)
+        self.note_editor.edit_reset()
+        self.note_editor.edit_modified(False)
+        if thread_id is None or self.note_load_error:
+            self.note_editor.configure(state="disabled")
+        self.update_note_caption()
+
+    def update_note_caption(self):
+        label = "Заметки по чату"
+        if self.note_load_error:
+            label += " · не удалось загрузить"
+        elif self.note_thread in self.pending_notes and self.note_save_job is None:
+            label += " · не удалось сохранить"
+        self.canvas.itemconfigure(self.note_caption, text=label)
+
+    def remember_note(self):
+        if self.note_thread is None or self.note_load_error:
+            return
+        text = self.note_editor.get("1.0", "end-1c")
+        if text != self.note_value:
+            self.pending_notes[self.note_thread] = text
+            self.note_value = text
+
+    def on_note_modified(self, _event):
+        if not self.note_editor.edit_modified():
+            return
+        self.note_editor.edit_modified(False)
+        self.remember_note()
+        if self.pending_notes:
+            if self.note_save_job is not None:
+                self.root.after_cancel(self.note_save_job)
+            self.note_save_job = self.root.after(500, self.flush_notes)
+        self.layout_card()
+
+    def on_note_resize(self, event):
+        if event.width != self.note_width:
+            self.note_width = event.width
+            self.root.after_idle(self.layout_card)
+
+    def flush_notes(self) -> bool:
+        if self.note_save_job is not None:
+            self.root.after_cancel(self.note_save_job)
+            self.note_save_job = None
+        if self.pending_notes:
+            try:
+                save_chat_notes(self.pending_notes)
+            except (OSError, sqlite3.Error):
+                self.update_note_caption()
+                return False
+            self.pending_notes.clear()
+        self.update_note_caption()
+        return True
 
     def on_resize_grip(self, event) -> bool:
         return event.x >= self.canvas.winfo_width() - 24 and event.y >= self.canvas.winfo_height() - 24
@@ -1089,6 +1221,8 @@ class CodexWidget:
 
     def render_backdrop(self):
         self.backdrop_job = None
+        if self.minimized:
+            return
         width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
         if min(width, height) <= 2 * CARD_INSET:
             return
@@ -1183,8 +1317,6 @@ class CodexWidget:
                 self.root.attributes("-transparentcolor", corner_key)
             self.root.configure(bg=corner_key if self.rounded_window else bg)
             self.canvas.configure(bg=corner_key if self.rounded_window else bg)
-        self.nav_frame.configure(bg=control)
-
         for name, points, bold in (
             ("project", size + 1, True), ("chat", size - 1, False), ("stats", size + 5, True),
             ("budget", size - 1, False), ("details", size - 2, False),
@@ -1195,11 +1327,13 @@ class CodexWidget:
                 self.fonts[name] = (spec, tkfont.Font(self.root, font=spec))
                 self.canvas.itemconfigure(self.labels[name], font=self.fonts[name][1])
 
-        self.btn_handoff.configure(
-            bg=control, fg=ink, disabledforeground=muted, activebackground=control,
-            activeforeground=ink, font=(font, size - 1, "bold"),
+        self.canvas.itemconfigure(self.note_caption, font=self.fonts["budget"][1], fill=muted)
+        self.note_editor.configure(
+            bg=control, fg=ink, insertbackground=ink, font=(font, size - 1),
+            selectbackground=cfg["track_color"], selectforeground=ink,
+            highlightbackground=bg, highlightcolor=cfg["accent_color"],
         )
-        for widget in (self.btn_cfg, self.btn_close, self.lbl_idx, self.btn_prev, self.btn_next):
+        for widget in (self.btn_cfg, self.btn_close, self.btn_minimize):
             widget.configure(bg=control, fg=ink, disabledforeground=muted, font=(font, size - 1))
 
         self.render_selected()
@@ -1210,12 +1344,10 @@ class CodexWidget:
             return
         margin = 18
         cfg = self.style_cfg
-        handoff_width = self.btn_handoff.winfo_reqwidth()
-        nav_visible = bool(self.sessions_cache)
-        header_width = self.btn_close.winfo_reqwidth() + self.btn_cfg.winfo_reqwidth() + 8
-        if nav_visible:
-            header_width += self.nav_frame.winfo_reqwidth() + 6
-        min_width = max(314, handoff_width + 2 * margin, header_width + 2 * margin + 80)
+        controls = ((self.btn_close, self.close_item), (self.btn_cfg, self.settings_item),
+                    (self.btn_minimize, self.minimize_item))
+        header_width = sum(widget.winfo_reqwidth() + 5 for widget, _ in controls)
+        min_width = max(314, header_width + 2 * margin + 80)
         requested_width, requested_height = self.manual_size
         preferred_width = max(min_width, requested_width or 0)
         preferred_width = min(preferred_width, max(min_width, self.root.winfo_screenwidth()))
@@ -1224,24 +1356,40 @@ class CodexWidget:
 
         y = 16
         label_positions = {}
-        for name, gap in (("project", 3), ("chat", 5), ("stats", 15), ("budget", 2), ("details", 0)):
+        for name, gap in (("project", 7), ("chat", 8), ("stats", 22), ("budget", 6), ("details", 0)):
             text, color = self.lines[name]
             item = self.labels[name]
             if not text:
                 self.canvas.itemconfigure(item, state="hidden")
                 continue
             font = self.fonts[name][1]
-            available = width - 2 * margin - (header_width if name == "project" else 0)
+            is_project = name == "project"
+            available = max(1, width - 2 * margin - (header_width if is_project else 0))
             fit = text
-            while len(fit) > 1 and font.measure(fit) > available:
-                fit = shorten(text, len(fit) - 1)
+            if not is_project:
+                while len(fit) > 1 and font.measure(fit) > available:
+                    fit = shorten(text, len(fit) - 1)
             label_positions[name] = y
             self.canvas.coords(item, margin - 1, y)
-            self.canvas.itemconfigure(item, text=fit, fill=color, state="normal")
-            button_height = self.btn_close.winfo_reqheight() if name == "project" else 0
-            y += max(font.metrics("linespace"), button_height) + gap
+            self.canvas.itemconfigure(item, text=fit, fill=color, state="normal", width=available if is_project else 0)
+            if is_project:
+                _, top, _, bottom = self.canvas.bbox(item)
+                y += max(bottom - top, self.btn_close.winfo_reqheight()) + gap
+            else:
+                y += font.metrics("linespace") + gap
 
-        min_height = y + self.btn_handoff.winfo_reqheight() + 24
+        notes_visible = self.note_thread is not None
+        note_top = y + 14 + self.fonts["budget"][1].metrics("linespace") + 5
+        row_height = self.fonts["budget"][1].metrics("linespace")
+        if notes_visible:
+            display_lines = self.note_editor.count("1.0", "end-1c", "displaylines")
+            rows = max(4, min(12, 1 + (display_lines[0] if display_lines else 0)))
+            if requested_height is not None:
+                rows = 3
+            min_height = note_top + rows * row_height + 14 + margin
+        else:
+            min_height = y + margin
+
         preferred_height = max(min_height, requested_height or 0)
         preferred_height = min(preferred_height, max(min_height, self.root.winfo_screenheight()))
         if (int(self.canvas.cget("width")), int(self.canvas.cget("height"))) != (preferred_width, preferred_height):
@@ -1249,19 +1397,21 @@ class CodexWidget:
         height = self.canvas.winfo_height() if self.canvas.winfo_ismapped() else preferred_height
 
         x = width - margin
-        self.canvas.coords(self.close_item, x, 16)
-        x -= self.btn_close.winfo_reqwidth() + 4
-        self.canvas.coords(self.settings_item, x, 16)
-        x -= self.btn_cfg.winfo_reqwidth() + 6
-        self.canvas.coords(self.nav_item, x, 16)
-        self.canvas.itemconfigure(self.nav_item, state="normal" if nav_visible else "hidden")
-        self.canvas.coords(self.handoff_item, margin, height - 14)
+        for widget, item in controls:
+            self.canvas.coords(item, x, 16)
+            x -= widget.winfo_reqwidth() + 5
+        state = "normal" if notes_visible else "hidden"
+        self.canvas.itemconfigure(self.note_caption, state=state)
+        self.canvas.coords(self.note_caption, margin - 1, y + 14)
+        self.canvas.itemconfigure(self.note_item, state=state, width=max(1, width - 2 * margin),
+                                  height=max(1, height - note_top - margin))
+        self.canvas.coords(self.note_item, margin, note_top)
 
         for item, length in zip(self.grip_lines, (9, 5)):
             self.canvas.coords(item, width - 7 - length, height - 7, width - 7, height - 7 - length)
             self.canvas.itemconfigure(item, fill=cfg["muted_color"])
 
-        scale_y = label_positions["stats"] + self.fonts["stats"][1].metrics("linespace") + 6
+        scale_y = label_positions["stats"] + self.fonts["stats"][1].metrics("linespace") + 8
         self.render_scale(margin + 3, width - margin - 4, scale_y)
 
     def selected_session(self) -> SessionLog | None:
@@ -1270,60 +1420,6 @@ class CodexWidget:
     def display_names(self, session: SessionLog) -> tuple[str, str]:
         project = resolve_project_label(session.thread_id, session.cwd, self.projects)
         return project, session.title(self.names)
-
-    def step_chat(self, delta: int):
-        if len(self.sessions_cache) <= 1:
-            return
-        paths = [session.path for session in self.sessions_cache]
-        if self.selected_path in paths:
-            next_index = (paths.index(self.selected_path) + delta) % len(paths)
-        else:
-            next_index = 0 if delta > 0 else len(paths) - 1
-        self.select_chat(paths[next_index])
-
-    def select_chat(self, path: Path | None):
-        self.pinned_manual = path is not None
-        if self.pinned_manual:
-            self.selected_path = path
-        else:
-            self.update_desktop_route()
-            self.refresh_logs()
-            self.refresh_metadata()
-        self.render_selected()
-
-    def open_chat_menu(self, event):
-        if not self.sessions_cache:
-            return
-        cfg = self.style_cfg
-        menu = tk.Menu(
-            self.root, tearoff=0, bg=cfg["bg_color"], fg=cfg["text_color"],
-            activebackground=cfg["control_color"], activeforeground=cfg["text_color"],
-            font=(cfg["font_family"], cfg["font_size"]),
-        )
-        menu.add_command(label="Следить за открытым чатом Codex", command=lambda: self.select_chat(None))
-        menu.add_separator()
-        for session in self.sessions_cache:
-            project, chat_name = self.display_names(session)
-            tokens = token_text(session.tokens) if session.tokens is not None else "—"
-            mark = "● " if session.path == self.selected_path else ""
-            label = f"{mark}{shorten(project, 34)} · {shorten(chat_name, 42)} ({tokens})"
-            menu.add_command(label=label, command=lambda path=session.path: self.select_chat(path))
-        menu.tk_popup(event.x_root, event.y_root)
-
-    def copy_handoff(self):
-        session = self.selected_session()
-        if session is None:
-            return
-        self.root.clipboard_clear()
-        self.root.clipboard_append(handoff_prompt(session, *self.display_names(session)))
-        self.btn_handoff.configure(text="Заготовка скопирована")
-        if self.feedback_timer is not None:
-            self.root.after_cancel(self.feedback_timer)
-        self.feedback_timer = self.root.after(2000, self.reset_copy_feedback)
-
-    def reset_copy_feedback(self):
-        self.feedback_timer = None
-        self.btn_handoff.configure(text="Скопировать заготовку перехода")
 
     def render_scale(self, start: int, end: int, y: int):
         session = self.selected_session()
@@ -1351,33 +1447,24 @@ class CodexWidget:
         session = self.selected_session()
         cfg = self.style_cfg
         ink, muted = cfg["text_color"], cfg["muted_color"]
+        self.load_note_for_chat()
         if session is None:
             title = "Ожидание сессии…"
+            chat = ""
             note = ""
             if self.desktop_thread:
-                title = self.names.get(self.desktop_thread, "Открытый чат Codex")
+                title = self.projects[0].get(self.desktop_thread, "Открытый чат Codex")
+                chat = self.names.get(self.desktop_thread, "") if cfg["show_chat_name"] else ""
                 note = "Ожидание локального журнала"
             elif self.desktop_route is not None:
-                title = "Нет открытого чата Codex"
-                note = "Для этой страницы нет локального счётчика"
+                title = "Чат ChatGPT" if self.note_thread else "Нет открытого чата Codex"
+                note = "Локальный счётчик недоступен"
             self.lines = {
-                "project": (title, ink), "chat": ("", muted),
+                "project": (title, ink), "chat": (chat, muted),
                 "stats": ("—", ink), "budget": (note, muted), "details": ("", muted),
             }
-            self.lbl_idx.configure(text="Авто")
-            nav_state = "normal" if len(self.sessions_cache) > 1 else "disabled"
-            self.btn_prev.configure(state=nav_state)
-            self.btn_next.configure(state=nav_state)
-            self.btn_handoff.configure(state="disabled")
             self.layout_card()
             return
-
-        idx = self.sessions_cache.index(session) + 1
-        total = len(self.sessions_cache)
-        mode = "📌" if self.pinned_manual else "Авто"
-        self.lbl_idx.configure(text=f"{mode} {idx}/{total}")
-        self.btn_prev.configure(state="normal" if total > 1 else "disabled")
-        self.btn_next.configure(state="normal" if total > 1 else "disabled")
 
         tokens, capacity = session.tokens, session.capacity
         limit = notification_limit(self.cfg, capacity)
@@ -1418,7 +1505,6 @@ class CodexWidget:
             "budget": (budget, cfg["warn_color"] if over else muted),
             "details": (" · ".join(details), muted),
         }
-        self.btn_handoff.configure(state="normal")
         self.layout_card()
 
     def open_settings(self):
@@ -1453,7 +1539,7 @@ class CodexWidget:
         win.bind("<Escape>", lambda _event: close_settings())
 
         mode_labels = {"tokens": "Токены", "percent": "Проценты окна"}
-        scope_labels = {"recent": "Все недавние чаты", "selected": "Выбранный чат"}
+        scope_labels = {"recent": "Все недавние чаты", "selected": "Открытый чат"}
 
         tk.Label(general, text="Единицы порога").grid(row=0, column=0, sticky="w", **pad)
         var_mode = tk.StringVar(value=mode_labels[self.cfg["limit_mode"]])
@@ -1926,7 +2012,8 @@ class CodexWidget:
         return path
 
     def refresh_metadata(self):
-        stamp = file_stamp(GLOBAL_STATE_PATH)
+        db = DESKTOP_STATE_PATH
+        stamp = tuple(file_stamp(path) for path in (db, db.with_name(db.name + "-wal"), GLOBAL_STATE_PATH))
         if stamp != self.projects_stamp:
             self.projects = load_projects()
             self.projects_stamp = stamp
@@ -1957,12 +2044,10 @@ class CodexWidget:
 
         self.recent_paths = set(active)
         desktop_log = self.find_desktop_log(active)
-        pinned = self.selected_path if self.pinned_manual else None
-        for path in (desktop_log, pinned):
-            if path is not None and path not in active:
-                stamp = file_stamp(path)
-                if stamp:
-                    active[path] = stamp
+        if desktop_log is not None and desktop_log not in active:
+            stamp = file_stamp(desktop_log)
+            if stamp:
+                active[desktop_log] = stamp
 
         sessions = []
         for path, stamp in sorted(active.items(), key=lambda item: (item[1][3], item[0]), reverse=True):
@@ -1980,21 +2065,18 @@ class CodexWidget:
                     pass
             sessions.append(session)
 
-        self.sessions_cache = sessions
         self.logs = {session.path: session for session in sessions}
-        if not self.pinned_manual or self.selected_path not in self.logs:
-            if self.desktop_route is not None:
-                self.selected_path = desktop_log if desktop_log in self.logs else None
-            else:
-                self.selected_path = sessions[0].path if sessions else None
-            self.pinned_manual = False
+        if self.desktop_route is not None:
+            self.selected_path = desktop_log if desktop_log in self.logs else None
+        else:
+            self.selected_path = sessions[0].path if sessions else None
 
     def check_notifications(self):
         scope = self.cfg["notification_scope"]
         mode = self.cfg["limit_mode"]
         level = self.cfg["limit_percent"] if mode == "percent" else self.cfg["limit"]
         policy_key = f"{mode}:{level}"
-        for session in self.sessions_cache:
+        for session in self.logs.values():
             if scope == "selected":
                 if session.path != self.selected_path:
                     continue
@@ -2032,7 +2114,7 @@ class CodexWidget:
     def tick(self):
         try:
             self.refresh_logs()
-            if self.sessions_cache or self.desktop_thread:
+            if self.logs or self.desktop_thread:
                 self.refresh_metadata()
             self.render_selected()
             self.check_notifications()
