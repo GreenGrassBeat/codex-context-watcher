@@ -506,11 +506,27 @@ def load_desktop_route(path: Path) -> str | None:
     return None
 
 
+UUID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+ROLLOUT_ID = re.compile(rf"(?:^|-)({UUID_PATTERN})(?:_{UUID_PATTERN})?$", re.I)
+ROLLOUT_TIME = re.compile(r"^rollout-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})-")
+LOCAL_ROUTE = re.compile(rf"^/local/({UUID_PATTERN})(?=$|[/#?])", re.I)
+
+
 def local_thread_id(route: str | None) -> str | None:
-    if route is None:
-        return None
-    match = re.match(r"^/local/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?=$|[/#?])", route, re.I)
+    match = LOCAL_ROUTE.match(route or "")
     return match.group(1).lower() if match else None
+
+
+def rollout_thread_id(path: Path) -> str:
+    # Resumed chats append a segment UUID after the thread UUID.
+    match = ROLLOUT_ID.search(path.stem)
+    return match.group(1).lower() if match else ""
+
+
+def rollout_order(path: Path, stamp: tuple) -> tuple:
+    match = ROLLOUT_TIME.match(path.name)
+    timestamp = match.group(1) if match else datetime.fromtimestamp(stamp[3] / 1e9).strftime("%Y-%m-%dT%H-%M-%S")
+    return timestamp, stamp[3], path.name
 
 
 @dataclass
@@ -533,9 +549,8 @@ class SessionLog:
         return self.thread_id or str(self.path)
 
     def __post_init__(self):
-        parts = self.path.stem.rsplit("-", 5)
-        if len(parts) == 6 and [len(part) for part in parts[1:]] == [8, 4, 4, 4, 12]:
-            self.thread_id = "-".join(parts[1:])
+        if not self.thread_id:
+            self.thread_id = rollout_thread_id(self.path)
 
     def title(self, names: dict) -> str:
         return " ".join((names.get(self.thread_id) or self.first_prompt or self.path.stem).split())
@@ -1079,6 +1094,7 @@ class CodexWidget:
         self.notifications = read_json(NOTIFICATIONS_PATH)
         self.notifications_dirty = False
         self.logs: dict[Path, SessionLog] = {}
+        self.thread_sessions: dict[str, SessionLog] = {}
         self.recent_paths: set[Path] = set()
         self.next_discovery = 0.0
         self.names = {}
@@ -1088,7 +1104,7 @@ class CodexWidget:
         self.desktop_stamp = None
         self.desktop_route = None
         self.desktop_thread = None
-        self.desktop_log = None
+        self.desktop_rollouts: set[Path] | None = None
         self.note_thread = None
         self.note_value = ""
         self.note_load_error = False
@@ -2152,7 +2168,7 @@ class CodexWidget:
             return False
         thread_id = local_thread_id(route)
         if thread_id != self.desktop_thread:
-            self.desktop_log = None
+            self.desktop_rollouts = None
         self.desktop_route, self.desktop_thread = route, thread_id
         return True
 
@@ -2166,18 +2182,26 @@ class CodexWidget:
         finally:
             self.root.after(DESKTOP_POLL_MS, self.poll_desktop_route)
 
-    def find_desktop_log(self, recent_paths) -> Path | None:
-        if self.desktop_thread is None:
-            return None
-        if self.desktop_log is not None and file_stamp(self.desktop_log):
-            return self.desktop_log
-        suffix = f"{self.desktop_thread}.jsonl"
-        path = next((path for path in recent_paths if path.name.lower().endswith(suffix)), None)
-        if path is None:
-            path = next((entry for folder in (SESSIONS_DIR, ARCHIVED_SESSIONS_DIR)
-                         for entry in folder.rglob(f"*{suffix}") if file_stamp(entry)), None)
-        self.desktop_log = path
-        return path
+    def find_desktop_rollouts(self, discovered: list[Path] | None) -> set[Path]:
+        thread_id = self.desktop_thread
+        if thread_id is None:
+            return set()
+
+        pattern = f"*{thread_id}*.jsonl"
+        if discovered is not None or not self.desktop_rollouts:
+            paths = discovered if discovered is not None else SESSIONS_DIR.rglob(pattern)
+            candidates = {path for path in paths if rollout_thread_id(path) == thread_id}
+        else:
+            candidates = set(self.desktop_rollouts)
+            # Catch a new segment in an already known directory between full scans.
+            for folder in {path.parent for path in candidates}:
+                candidates.update(path for path in folder.glob(pattern) if rollout_thread_id(path) == thread_id)
+
+        candidates = {path for path in candidates if path.is_file()}
+        if not candidates:
+            candidates = {path for path in ARCHIVED_SESSIONS_DIR.rglob(pattern) if rollout_thread_id(path) == thread_id}
+        self.desktop_rollouts = candidates
+        return candidates
 
     def refresh_metadata(self):
         db = DESKTOP_STATE_PATH
@@ -2194,57 +2218,77 @@ class CodexWidget:
             self.names = load_thread_names()
             self.names_stamp = stamp
 
+    def read_session_log(self, path: Path, stamp: tuple) -> SessionLog:
+        session = self.logs.get(path)
+        previous = session.stamp if session else None
+        if session is None or previous and (
+            stamp[:2] != previous[:2] or stamp[2] < previous[2]
+            or stamp[2] == previous[2] and stamp[3] != previous[3]
+        ):
+            session = SessionLog(path)
+        if stamp != session.stamp:
+            try:
+                session.read_new_lines(stamp)
+            except OSError:
+                pass
+        return session
+
     def refresh_logs(self):
-        now = time.time()
-        cutoff = (now - ACTIVE_SECONDS) * 1_000_000_000
-        active = {}
+        cutoff = (time.time() - ACTIVE_SECONDS) * 1_000_000_000
+        discovered = None
         if time.monotonic() >= self.next_discovery:
-            for path in SESSIONS_DIR.rglob("*.jsonl"):
-                stamp = file_stamp(path)
-                if stamp and stamp[3] >= cutoff:
-                    active[path] = stamp
+            discovered = list(SESSIONS_DIR.rglob("*.jsonl"))
             self.next_discovery = time.monotonic() + 10
-        else:
-            for path in self.recent_paths:
-                stamp = file_stamp(path)
-                if stamp and stamp[3] >= cutoff:
-                    active[path] = stamp
 
-        self.recent_paths = set(active)
-        desktop_log = self.find_desktop_log(active)
-        if desktop_log is not None and desktop_log not in active:
-            stamp = file_stamp(desktop_log)
+        scanned = discovered if discovered is not None else self.recent_paths
+        recent = {path: stamp for path in scanned if (stamp := file_stamp(path)) and stamp[3] >= cutoff}
+        desktop = {}
+        for path in self.find_desktop_rollouts(discovered):
+            stamp = recent.get(path) or file_stamp(path)
             if stamp:
-                active[desktop_log] = stamp
+                desktop[path] = stamp
+                if stamp[3] >= cutoff and path.is_relative_to(SESSIONS_DIR):
+                    recent[path] = stamp
 
-        sessions = []
-        for path, stamp in sorted(active.items(), key=lambda item: (item[1][3], item[0]), reverse=True):
-            session = self.logs.get(path)
-            previous = session.stamp if session else None
-            if (session is None or previous and (
-                stamp[:2] != previous[:2] or stamp[2] < previous[2]
-                or stamp[2] == previous[2] and stamp[3] != previous[3]
-            )):
-                session = SessionLog(path)
-            if stamp != session.stamp:
-                try:
-                    session.read_new_lines(stamp)
-                except OSError:
-                    pass
-            sessions.append(session)
+        self.recent_paths = set(recent)
+        logs = {path: self.read_session_log(path, stamp) for path, stamp in recent.items()}
+        stamps = dict(recent)
+        for path, stamp in sorted(desktop.items(), key=lambda item: rollout_order(*item), reverse=True):
+            session = logs.get(path)
+            if session is None:
+                logs[path] = session = self.read_session_log(path, stamp)
+                stamps[path] = stamp
+            if session.tokens is not None:
+                break
 
-        self.logs = {session.path: session for session in sessions}
+        # Select one measurement per chat. A new segment without measurements
+        # can briefly coexist with the last usable segment.
+        by_thread = {}
+        for session in logs.values():
+            previous = by_thread.get(session.key)
+            rank = (session.tokens is not None, rollout_order(session.path, stamps[session.path]))
+            if previous is None or rank > (
+                previous.tokens is not None, rollout_order(previous.path, stamps[previous.path])
+            ):
+                by_thread[session.key] = session
+
+        self.logs = logs
+        self.thread_sessions = by_thread
         if self.desktop_route is not None:
-            self.selected_path = desktop_log if desktop_log in self.logs else None
+            selected = by_thread.get(self.desktop_thread)
+        elif recent:
+            latest = max(recent, key=lambda path: recent[path][3])
+            selected = by_thread.get(logs[latest].key)
         else:
-            self.selected_path = sessions[0].path if sessions else None
+            selected = None
+        self.selected_path = selected.path if selected else None
 
     def check_notifications(self):
         scope = self.cfg["notification_scope"]
         mode = self.cfg["limit_mode"]
         level = self.cfg["limit_percent"] if mode == "percent" else self.cfg["limit"]
         policy_key = f"{mode}:{level}"
-        for session in self.logs.values():
+        for session in self.thread_sessions.values():
             if scope == "selected":
                 if session.path != self.selected_path:
                     continue
