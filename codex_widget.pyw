@@ -1,0 +1,2047 @@
+import json, os, sqlite3, subprocess, sys, time
+import base64
+import binascii
+import ctypes
+from ctypes import wintypes
+import hashlib
+import re
+import struct
+import zlib
+import tkinter as tk
+from math import hypot
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime
+from tempfile import NamedTemporaryFile
+from tkinter import colorchooser, filedialog, font as tkfont, messagebox, simpledialog, ttk
+from pathlib import Path
+
+try:
+    import winreg
+except ImportError:
+    winreg = None
+
+CODEX_DIR = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+SESSIONS_DIR = CODEX_DIR / "sessions"
+ARCHIVED_SESSIONS_DIR = CODEX_DIR / "archived_sessions"
+DESKTOP_STATE_PATH = CODEX_DIR / ".codex-global-state.sqlite"
+INDEX_PATH = CODEX_DIR / "session_index.jsonl"
+GLOBAL_STATE_PATH = CODEX_DIR / ".codex-global-state.json"
+CFG_PATH = CODEX_DIR / "widget_settings.json"
+NOTIFICATIONS_PATH = CODEX_DIR / "widget_notifications.json"
+POLL_MS = 2500
+DESKTOP_POLL_MS = 400
+ACTIVE_SECONDS = 3600
+RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APP_REG_NAME = "CodexContextWidget"
+
+CORNER_KEY = "#010002"
+CARD_INSET = 7
+PALETTES = {
+    "Закат": {
+        "gradient_start": "#b34c78", "gradient_end": "#286b92", "bg_color": "#25203a",
+        "text_color": "#f8f3fc", "muted_color": "#ccc0d9", "control_color": "#433856",
+        "track_color": "#45374f", "accent_color": "#8ccdef", "warn_color": "#ff9d96",
+    },
+    "Полночь": {
+        "gradient_start": "#364787", "gradient_end": "#2b9b9b", "bg_color": "#182538",
+        "text_color": "#f2f7ff", "muted_color": "#aabae1", "control_color": "#293b5a",
+        "track_color": "#304260", "accent_color": "#87e8d2", "warn_color": "#ffad89",
+    },
+    "Графит": {
+        "gradient_start": "#464650", "gradient_end": "#26262d", "bg_color": "#202025",
+        "text_color": "#fafafa", "muted_color": "#bcbcc6", "control_color": "#35353d",
+        "track_color": "#383842", "accent_color": "#a7e4ba", "warn_color": "#ff9a9a",
+    },
+    "Хвоя": {
+        "gradient_start": "#1d544f", "gradient_end": "#8f9e52", "bg_color": "#172b24",
+        "text_color": "#f0f8e9", "muted_color": "#bfceb2", "control_color": "#29443a",
+        "track_color": "#395247", "accent_color": "#aae587", "warn_color": "#ffbc8f",
+    },
+    "Лаванда": {
+        "gradient_start": "#5662a7", "gradient_end": "#c18ab8", "bg_color": "#25243d",
+        "text_color": "#f6f1ff", "muted_color": "#d2c7ee", "control_color": "#42395b",
+        "track_color": "#49456a", "accent_color": "#cbb9ff", "warn_color": "#ff9fac",
+    },
+    "Медь": {
+        "gradient_start": "#cb6b3e", "gradient_end": "#744947", "bg_color": "#33241f",
+        "text_color": "#fff3e7", "muted_color": "#dfbfad", "control_color": "#523528",
+        "track_color": "#624d42", "accent_color": "#f5b879", "warn_color": "#ff8e86",
+    },
+    "Океан": {
+        "gradient_start": "#114765", "gradient_end": "#369a87", "bg_color": "#102c36",
+        "text_color": "#edfaff", "muted_color": "#b2d3db", "control_color": "#224552",
+        "track_color": "#345867", "accent_color": "#76e5de", "warn_color": "#ffc097",
+    },
+    "Слива": {
+        "gradient_start": "#604086", "gradient_end": "#b34c62", "bg_color": "#2d203a",
+        "text_color": "#fff0fa", "muted_color": "#ddc2dd", "control_color": "#49334f",
+        "track_color": "#593d66", "accent_color": "#eba6de", "warn_color": "#ffb5a3",
+    },
+    "Арктика": {
+        "gradient_start": "#9ccbdd", "gradient_end": "#7290b7", "bg_color": "#e9f4f9",
+        "text_color": "#182f47", "muted_color": "#47617a", "control_color": "#d0e4ef",
+        "track_color": "#c0d5e4", "accent_color": "#257b9b", "warn_color": "#a63d38",
+    },
+    "Песок": {
+        "gradient_start": "#c29963", "gradient_end": "#ac785b", "bg_color": "#f4ead9",
+        "text_color": "#3e2a26", "muted_color": "#664e44", "control_color": "#ead7be",
+        "track_color": "#dbc4a8", "accent_color": "#5a7560", "warn_color": "#a0343c",
+    },
+}
+
+DEFAULT_CFG = {
+    **PALETTES["Закат"],
+    "corner_radius": 18,
+    "background_image": "",
+    "image_dimming": 0.45,
+    "image_zoom": 1.0,
+    "image_x": 0.5,
+    "image_y": 0.5,
+    "image_blur": 0,
+    "card_blur": 0,
+    "glass_tint": 0.40,
+    "card_opacity": 1.0,
+    "custom_palettes": {},
+    "palette_name": "",
+    "width": None,
+    "height": None,
+    "font_family": "Segoe UI",
+    "font_size": 10,
+    "limit": 240000,
+    "limit_mode": "tokens",
+    "limit_percent": 50,
+    "notification_scope": "recent",
+    "repeat_step": 50000,
+    "alpha": 0.90,
+    "topmost": True,
+    "show_chat_name": True,
+    "x": 1200,
+    "y": 40,
+}
+
+
+THEME_KEYS = (*PALETTES["Закат"], "corner_radius", "font_family", "font_size",
+              "alpha", "image_dimming", "image_zoom", "image_x", "image_y", "image_blur", "card_blur", "glass_tint", "card_opacity")
+THEME_FORMAT = "codex-context-widget-theme"
+THEME_FILE_LIMIT = 12 * 1024 * 1024
+
+
+def theme_values(data: dict) -> dict:
+    theme = {key: data.get(key, DEFAULT_CFG[key]) for key in THEME_KEYS}
+    if not all(isinstance(theme[key], str) and re.fullmatch(r"#[a-fA-F0-9]{6}", theme[key])
+               for key in PALETTES["Закат"]):
+        raise ValueError("Цвета темы должны быть записаны в формате #RRGGBB.")
+    if not isinstance(theme["font_family"], str) or not 1 <= len(theme["font_family"].strip()) <= 120:
+        raise ValueError("В теме некорректно указано название шрифта.")
+    for key, low, high in (
+        ("corner_radius", 0, 32), ("font_size", 8, 18),
+        ("alpha", 0.25, 1), ("image_dimming", 0, 1), ("card_opacity", 0, 1), ("glass_tint", 0, 1),
+        ("image_zoom", 1, 3), ("image_x", 0, 1), ("image_y", 0, 1), ("image_blur", 0, 24), ("card_blur", 0, 32),
+    ):
+        value = theme[key]
+        numeric_types = (int,) if key in ("corner_radius", "font_size", "image_blur", "card_blur") else (int, float)
+        if type(value) not in numeric_types or not low <= value <= high:
+            raise ValueError(f"В теме некорректно указано значение {key}.")
+    return theme
+
+
+def norm_path(p: str) -> str:
+    if not p:
+        return ""
+    s = p.strip()
+    if s.startswith("\\\\?\\"):
+        s = s[4:]
+    return os.path.normcase(os.path.normpath(s))
+
+
+def is_autostart_enabled() -> bool:
+    if not winreg:
+        return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_READ) as key:
+            winreg.QueryValueEx(key, APP_REG_NAME)
+            return True
+    except OSError:
+        return False
+
+
+def set_autostart(enable: bool) -> None:
+    if not winreg:
+        return
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
+            if enable:
+                exe = Path(sys.executable)
+                pythonw = exe.with_name("pythonw.exe")
+                runner = str(pythonw if pythonw.exists() else exe)
+                script = str(Path(__file__).resolve())
+                winreg.SetValueEx(key, APP_REG_NAME, 0, winreg.REG_SZ, f'"{runner}" "{script}"')
+            else:
+                try:
+                    winreg.DeleteValue(key, APP_REG_NAME)
+                except FileNotFoundError:
+                    pass
+    except OSError:
+        pass
+
+
+def json_object(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def read_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return json_object(value)
+
+
+def load_cfg() -> dict:
+    saved = read_json(CFG_PATH)
+    if "gradient_start" not in saved:
+        # Keep custom colors from the earlier flat theme.
+        for key, old_default in (
+            ("bg_color", "#18181b"), ("accent_color", "#22c55e"), ("warn_color", "#ef4444"),
+        ):
+            if saved.get(key) == old_default:
+                saved.pop(key)
+    return DEFAULT_CFG | saved
+
+
+def write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as f:
+            temporary = Path(f.name)
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def save_cfg(cfg: dict) -> None:
+    write_json(CFG_PATH, cfg)
+
+
+def send_toast(title: str, body: str) -> None:
+    t_esc = title.replace("'", "''")
+    b_esc = body.replace("'", "''")
+    ps = (
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; "
+        "$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1); "
+        "$t = $x.GetElementsByTagName('text'); "
+        f"$t.Item(0).AppendChild($x.CreateTextNode('{t_esc}')) > $null; "
+        f"$t.Item(1).AppendChild($x.CreateTextNode('{b_esc}')) > $null; "
+        "$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'; "
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($x)"
+    )
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def load_projects() -> tuple[dict[str, str], dict[str, str]]:
+    data = read_json(GLOBAL_STATE_PATH)
+    labels = {}
+    project_names = {}
+    for project_id, record in json_object(data.get("local-projects")).items():
+        project = json_object(record)
+        name = project.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        name = name.strip()
+        project_names[project.get("id") or project_id] = name
+        roots = project.get("rootPaths")
+        if isinstance(roots, list):
+            for root in roots:
+                if isinstance(root, str) and root.strip():
+                    labels[norm_path(root)] = name
+
+    legacy = data.get("electron-workspace-root-labels")
+    if isinstance(legacy, str):
+        try:
+            legacy = json.loads(legacy)
+        except ValueError:
+            legacy = None
+    if isinstance(legacy, dict):
+        for root, name in legacy.items():
+            if root and isinstance(name, str) and name.strip():
+                labels.setdefault(norm_path(root), name.strip())
+
+    assigned = {}
+    for thread_id, record in json_object(data.get("thread-project-assignments")).items():
+        membership = json_object(record)
+        if membership.get("projectKind") == "local":
+            name = project_names.get(membership.get("projectId"))
+            if name:
+                assigned[thread_id] = name
+    return assigned, labels
+
+
+def resolve_project_label(thread_id: str, cwd: str, projects: tuple[dict, dict]) -> str:
+    assigned, labels = projects
+    if thread_id in assigned:
+        return assigned[thread_id]
+    if not cwd:
+        return "Без проекта"
+    ncwd = norm_path(cwd)
+    matches = (
+        root for root in labels
+        if ncwd == root or ncwd.startswith(root.rstrip(os.sep) + os.sep)
+    )
+    root = max(matches, key=len, default=None)
+    return labels[root] if root is not None else (Path(cwd).name or cwd)
+
+
+def state_databases() -> list[Path]:
+    return sorted(CODEX_DIR.glob("state_*.sqlite"), reverse=True)
+
+
+def load_thread_names() -> dict[str, str]:
+    names: dict[str, str] = {}
+    if INDEX_PATH.exists():
+        try:
+            with INDEX_PATH.open(encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    tid = rec.get("id")
+                    tname = (rec.get("thread_name") or "").strip()
+                    if tid and tname:
+                        names[tid] = tname
+        except OSError:
+            pass
+
+    for db_path in state_databases():
+        try:
+            uri = db_path.resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=0.4)) as conn:
+                for tid, title in conn.execute("SELECT id, title FROM threads WHERE title IS NOT NULL AND title != ''"):
+                    if tid and tid not in names:
+                        names[tid] = str(title).strip()
+            break
+        except Exception:
+            continue
+    return names
+
+
+def shorten(text: str, size: int) -> str:
+    return text if len(text) <= size else text[:size - 1] + "…"
+
+
+def token_text(tokens: int) -> str:
+    return f"{tokens / 1000:.1f}".removesuffix(".0").replace(".", ",") + "k" if tokens >= 1000 else str(tokens)
+
+
+def file_stamp(path: Path) -> tuple | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def load_desktop_route(path: Path) -> str | None:
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
+        owner = db.execute(
+            "SELECT value FROM settings WHERE scope = 'global' AND key = 'electron-renderer-content-owner'"
+        ).fetchone()
+        owner = json.loads(owner[0]) if owner else None
+        preferred = f"electron-owner-atoms:{owner}" if isinstance(owner, str) and owner else "electron-owner-atoms"
+        row = db.execute(
+            """SELECT value FROM settings
+               WHERE key = 'desktop-last-route-v1' AND scope IN (?, 'electron-owner-atoms')
+               ORDER BY scope = ? DESC LIMIT 1""",
+            (preferred, preferred),
+        ).fetchone()
+    if row:
+        value = json.loads(row[0])
+        route = value.get("route") if isinstance(value, dict) else value
+        if isinstance(route, str) and route.startswith("/"):
+            return route
+    return None
+
+
+def local_thread_id(route: str | None) -> str | None:
+    if route is None:
+        return None
+    match = re.match(r"^/local/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?=$|[/#?])", route, re.I)
+    return match.group(1).lower() if match else None
+
+
+@dataclass
+class SessionLog:
+    path: Path
+    stamp: tuple | None = None
+    offset: int = 0
+    thread_id: str = ""
+    cwd: str = ""
+    first_prompt: str = ""
+    tokens: int | None = None
+    capacity: int | None = None
+    turn_start: int | None = None
+    turn_has_usage: bool = False
+    turn_delta: int | None = None
+    compacted_at: str = ""
+
+    @property
+    def key(self) -> str:
+        return self.thread_id or str(self.path)
+
+    def __post_init__(self):
+        parts = self.path.stem.rsplit("-", 5)
+        if len(parts) == 6 and [len(part) for part in parts[1:]] == [8, 4, 4, 4, 12]:
+            self.thread_id = "-".join(parts[1:])
+
+    def title(self, names: dict) -> str:
+        return " ".join((names.get(self.thread_id) or self.first_prompt or self.path.stem).split())
+
+    def read_new_lines(self, stamp: tuple) -> None:
+        # Keep the offset at the last complete line while Codex appends a record.
+        with self.path.open("rb") as f:
+            f.seek(self.offset)
+            while self.offset < stamp[2] and (line := f.readline(stamp[2] - self.offset)):
+                if not line.endswith(b"\n"):
+                    break
+                self.offset = f.tell()
+                try:
+                    record = json.loads(line)
+                except (ValueError, UnicodeError):
+                    continue
+                if isinstance(record, dict):
+                    self.apply(record)
+        self.stamp = stamp
+
+    def apply(self, record: dict) -> None:
+        kind = record.get("type")
+        payload = record.get("payload")
+        if not isinstance(payload, dict):
+            return
+        if kind == "session_meta":
+            self.thread_id = payload.get("id") or self.thread_id
+            self.cwd = self.cwd or payload.get("cwd") or ""
+        elif kind == "compacted":
+            self.compacted_at = record.get("timestamp") or "unknown"
+        elif kind == "event_msg":
+            event = payload.get("type")
+            if event == "token_count":
+                self.apply_token_count(payload.get("info"))
+            elif event == "task_started":
+                self.turn_start = self.tokens
+                self.turn_has_usage = False
+            elif event in ("task_complete", "turn_aborted"):
+                if event == "task_complete" and self.turn_has_usage and self.turn_start is not None:
+                    self.turn_delta = self.tokens - self.turn_start
+                elif event == "task_complete":
+                    self.turn_delta = None
+                self.turn_start = None
+                self.turn_has_usage = False
+            elif event == "context_compacted":
+                self.compacted_at = record.get("timestamp") or "unknown"
+            elif event == "user_message" and not self.first_prompt:
+                self.remember_prompt(payload.get("message"))
+        elif kind == "response_item" and not self.first_prompt:
+            if payload.get("type") == "message" and payload.get("role") == "user":
+                for part in payload.get("content") or []:
+                    if isinstance(part, dict):
+                        self.remember_prompt(part.get("text"))
+                        if self.first_prompt:
+                            break
+
+    def remember_prompt(self, message) -> None:
+        if isinstance(message, str):
+            text = message.strip()
+            if text and not text.startswith("<"):
+                self.first_prompt = text.splitlines()[0]
+
+    def apply_token_count(self, info) -> None:
+        if not isinstance(info, dict):
+            return
+        capacity = info.get("model_context_window")
+        if type(capacity) is int and capacity > 0:
+            self.capacity = capacity
+        last = info.get("last_token_usage")
+        if not isinstance(last, dict):
+            return
+        tokens = last.get("total_tokens")
+        if type(tokens) is not int:
+            input_tokens = last.get("input_tokens")
+            output_tokens = last.get("output_tokens")
+            if type(input_tokens) is int and type(output_tokens) is int:
+                tokens = input_tokens + output_tokens
+        if type(tokens) is int and tokens >= 0:
+            self.tokens = tokens
+            self.turn_has_usage = True
+
+
+def notification_limit(cfg: dict, capacity: int | None) -> int | None:
+    if cfg["limit_mode"] == "percent":
+        return (capacity * cfg["limit_percent"] + 99) // 100 if capacity else None
+    return cfg["limit"]
+
+
+def handoff_prompt(session: SessionLog, project: str, chat_name: str) -> str:
+    return (
+        "Подготовь краткую передачу работы для нового чата Codex.\n\n"
+        f"Проект — {project}\n"
+        f"Текущий чат — {chat_name}\n"
+        f"Рабочая папка — {session.cwd or 'не указана'}\n\n"
+        "Укажи цель, согласованные решения и ограничения, что сделано, какие файлы "
+        "изменены и чем проверен результат. Отдельно укажи открытые задачи, "
+        "блокеры и следующий шаг. Отметь, что ещё требует проверки. "
+        "Верни текст, который можно вставить первым сообщением в новый чат."
+    )
+
+
+def corner_distance(x: int, y: int, width: int, height: int, radius: int) -> float:
+    return hypot(max(radius - x, x - (width - 1 - radius), 0),
+                 max(radius - y, y - (height - 1 - radius), 0))
+
+
+@dataclass(frozen=True)
+class BackgroundImage:
+    width: int
+    height: int
+    rgb: bytes
+
+    def cover_samples(
+        self, width: int, height: int, zoom: float = 1.0, x: float = 0.5, y: float = 0.5,
+    ) -> tuple[list[int], list[int]]:
+        scale = max(width / self.width, height / self.height) * zoom
+        left = (self.width - width / scale) * x
+        top = (self.height - height / scale) * y
+        columns = [3 * min(self.width - 1, int(left + (column + 0.5) / scale)) for column in range(width)]
+        rows = [3 * self.width * min(self.height - 1, int(top + (row + 0.5) / scale)) for row in range(height)]
+        return columns, rows
+
+
+def blur_pass(pixels: bytes, lines: int, length: int, stride: int, step: int, radius: int) -> bytes:
+    output = bytearray(len(pixels))
+    window = radius * 2 + 1
+    last = length - 1
+    for line in range(lines):
+        start = line * stride
+        red = green = blue = 0
+        for position in range(-radius, radius + 1):
+            index = start + min(last, max(0, position)) * step
+            red += pixels[index]
+            green += pixels[index + 1]
+            blue += pixels[index + 2]
+        for position in range(length):
+            index = start + position * step
+            output[index] = (red + radius) // window
+            output[index + 1] = (green + radius) // window
+            output[index + 2] = (blue + radius) // window
+            outgoing = start + max(0, position - radius) * step
+            incoming = start + min(last, position + radius + 1) * step
+            red += pixels[incoming] - pixels[outgoing]
+            green += pixels[incoming + 1] - pixels[outgoing + 1]
+            blue += pixels[incoming + 2] - pixels[outgoing + 2]
+    return bytes(output)
+
+
+def blur_rgb(pixels: bytes, width: int, height: int, radius: int) -> bytes:
+    stride = width * 3
+    for _ in range(2):
+        pixels = blur_pass(pixels, height, width, stride, 3, radius)
+        pixels = blur_pass(pixels, width, height, 3, stride, radius)
+    return pixels
+
+
+def blurred_background(
+    image: BackgroundImage, width: int, height: int, zoom: float, x: float, y: float, blur: int,
+    resolution: int = 300,
+) -> BackgroundImage:
+    # Filter a bounded preview of the visible crop to keep resize costs predictable.
+    factor = min(1.0, resolution / max(width, height))
+    sample_width, sample_height = max(1, round(width * factor)), max(1, round(height * factor))
+    columns, rows = image.cover_samples(sample_width, sample_height, zoom, x, y)
+    pixels = b"".join(image.rgb[row + column:row + column + 3] for row in rows for column in columns)
+    radius = max(1, round(blur * factor * 0.7))
+    pixels = blur_rgb(pixels, sample_width, sample_height, radius)
+    return BackgroundImage(sample_width, sample_height, pixels)
+
+
+class WindowsBackdrop:
+    """Read only the pixels behind the widget, with its HWND excluded from composition capture."""
+
+    CAPTURE_FLAGS = 0x40CC0020  # SRCCOPY | CAPTUREBLT
+    EXCLUDE_FROM_CAPTURE = 0x11
+    EXTENDED_FRAME_BOUNDS = 9
+
+    def __init__(self, client_window: int):
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+        dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+        win = wintypes
+
+        def api(lib, name, result, *args):
+            function = getattr(lib, name)
+            function.argtypes = args
+            function.restype = result
+            return function
+
+        ancestor = api(user32, "GetAncestor", win.HWND, win.HWND, win.UINT)
+        self.hwnd = ancestor(client_window, 2)  # GA_ROOT
+        self.set_affinity = api(user32, "SetWindowDisplayAffinity", win.BOOL, win.HWND, win.DWORD)
+        self.visible = api(user32, "IsWindowVisible", win.BOOL, win.HWND)
+        self.metrics = api(user32, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
+        self.get_dc = api(user32, "GetDC", win.HDC, win.HWND)
+        self.release_dc = api(user32, "ReleaseDC", ctypes.c_int, win.HWND, win.HDC)
+        self.bounds = api(dwmapi, "DwmGetWindowAttribute", ctypes.c_long,
+                          win.HWND, win.DWORD, ctypes.c_void_p, win.DWORD)
+        self.flush = api(dwmapi, "DwmFlush", ctypes.c_long)
+        self.create_dc = api(gdi32, "CreateCompatibleDC", win.HDC, win.HDC)
+        self.delete_dc = api(gdi32, "DeleteDC", win.BOOL, win.HDC)
+        self.create_bitmap = api(gdi32, "CreateDIBSection", win.HBITMAP, win.HDC, ctypes.c_void_p,
+                                 win.UINT, ctypes.POINTER(ctypes.c_void_p), win.HANDLE, win.DWORD)
+        self.select = api(gdi32, "SelectObject", win.HANDLE, win.HDC, win.HANDLE)
+        self.delete = api(gdi32, "DeleteObject", win.BOOL, win.HANDLE)
+        self.stretch_mode = api(gdi32, "SetStretchBltMode", ctypes.c_int, win.HDC, ctypes.c_int)
+        self.stretch = api(gdi32, "StretchBlt", win.BOOL, win.HDC,
+                           ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, win.HDC,
+                           ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, win.DWORD)
+        self.excluded = False
+        self.last_capture = None
+        self.last_image = None
+
+    def close(self):
+        if self.excluded:
+            self.set_affinity(self.hwnd, 0)
+            self.excluded = False
+        self.last_capture = self.last_image = None
+
+    def screen_pixels(self, left, top, width, height, out_width, out_height) -> bytes | None:
+        screen = self.get_dc(None)
+        if not screen:
+            return None
+        memory = bitmap = old = None
+        try:
+            memory = self.create_dc(screen)
+            if not memory:
+                return None
+            # A top-down 32-bit DIB contains packed BGRX pixels.
+            header = ctypes.create_string_buffer(struct.pack(
+                "<IiiHHIIiiII", 40, out_width, -out_height, 1, 32, 0, 0, 0, 0, 0, 0,
+            ))
+            address = ctypes.c_void_p()
+            bitmap = self.create_bitmap(memory, header, 0, ctypes.byref(address), None, 0)
+            if not bitmap or not address.value:
+                return None
+            old = self.select(memory, bitmap)
+            if not old:
+                return None
+            self.stretch_mode(memory, 4)  # HALFTONE
+            if not self.stretch(memory, 0, 0, out_width, out_height, screen,
+                                left, top, width, height, self.CAPTURE_FLAGS):
+                return None
+            raw = ctypes.string_at(address, out_width * out_height * 4)
+            rgb = bytearray(out_width * out_height * 3)
+            rgb[0::3], rgb[1::3], rgb[2::3] = raw[2::4], raw[1::4], raw[0::4]
+            return bytes(rgb)
+        finally:
+            if old:
+                self.select(memory, old)
+            if bitmap:
+                self.delete(bitmap)
+            if memory:
+                self.delete_dc(memory)
+            self.release_dc(None, screen)
+
+    def capture(self, widget_width: int, blur: int, resolution: int) -> BackgroundImage | None:
+        if not self.hwnd or not self.visible(self.hwnd):
+            return None
+        rect = wintypes.RECT()
+        if self.bounds(self.hwnd, self.EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect)):
+            return None
+        width, height = rect.right - rect.left, rect.bottom - rect.top
+        if min(width, height) < 1:
+            return None
+        physical_blur = blur * width / max(1, widget_width)
+        pad = round(physical_blur * 1.5)
+        screen_left, screen_top = self.metrics(76), self.metrics(77)  # virtual desktop bounds
+        screen_right = screen_left + self.metrics(78)
+        screen_bottom = screen_top + self.metrics(79)
+        if (rect.left >= screen_right or rect.right <= screen_left
+                or rect.top >= screen_bottom or rect.bottom <= screen_top):
+            return None
+        left, top = max(screen_left, rect.left - pad), max(screen_top, rect.top - pad)
+        right, bottom = min(screen_right, rect.right + pad), min(screen_bottom, rect.bottom + pad)
+        if left >= right or top >= bottom:
+            return None
+
+        factor = min(1.0, resolution / max(width, height))
+        out_width = max(1, round((right - left) * factor))
+        out_height = max(1, round((bottom - top) * factor))
+        if not self.excluded:
+            # Excluding the Tk window prevents its own pixels from feeding back into the blur.
+            if not self.set_affinity(self.hwnd, self.EXCLUDE_FROM_CAPTURE):
+                return None
+            self.excluded = True
+            self.flush()
+        raw = self.screen_pixels(left, top, right - left, bottom - top, out_width, out_height)
+        if raw is None:
+            self.close()
+            return None
+
+        # Filter the padded region, then align it to the full window even at a screen edge.
+        x_scale, y_scale = out_width / (right - left), out_height / (bottom - top)
+        x0 = round((rect.left - left) * x_scale)
+        y0 = round((rect.top - top) * y_scale)
+        crop_width = max(1, round(width * x_scale))
+        crop_height = max(1, round(height * y_scale))
+        radius = max(1, round(physical_blur * factor * 0.65))
+        cache_key = (raw, out_width, out_height, x0, crop_width, y0, crop_height, radius)
+        if cache_key != self.last_capture:
+            blurred = blur_rgb(raw, out_width, out_height, radius)
+            stride = out_width * 3
+            x1 = x0 + crop_width
+            left_fill = max(0, -x0)
+            right_fill = max(0, x1 - out_width)
+            rows = []
+            for y in range(y0, y0 + crop_height):
+                offset = min(out_height - 1, max(0, y)) * stride
+                row = blurred[offset:offset + stride]
+                center = row[max(0, x0) * 3:min(out_width, x1) * 3]
+                rows.append(row[:3] * left_fill + center + row[-3:] * right_fill)
+            self.last_capture = cache_key
+            self.last_image = BackgroundImage(crop_width, crop_height, b"".join(rows))
+        return self.last_image
+
+
+def load_background_image(path: Path | None, contents: bytes | None = None) -> BackgroundImage:
+    # System.Drawing supplies the JPEG and PNG decoders on Windows.
+    ps = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$stream = $null
+if ($env:CODEX_WIDGET_IMAGE_FILE) {
+    $image = [Drawing.Image]::FromFile($env:CODEX_WIDGET_IMAGE_FILE)
+} else {
+    $stream = [IO.MemoryStream]::new()
+    [Console]::OpenStandardInput().CopyTo($stream)
+    $stream.Position = 0
+    $image = [Drawing.Image]::FromStream($stream)
+}
+try {
+    $scale = [Math]::Min(1.0, 1440.0 / [Math]::Max($image.Width, $image.Height))
+    $width = [Math]::Max(1, [int]($image.Width * $scale))
+    $height = [Math]::Max(1, [int]($image.Height * $scale))
+    $bitmap = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.Clear([Drawing.Color]::Black)
+            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.DrawImage($image, 0, 0, $width, $height)
+        } finally { $graphics.Dispose() }
+        $bitmap.Save([Console]::OpenStandardOutput(), [Drawing.Imaging.ImageFormat]::Bmp)
+    } finally { $bitmap.Dispose() }
+} finally {
+    $image.Dispose()
+    if ($stream) { $stream.Dispose() }
+}
+"""
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            env=os.environ | {"CODEX_WIDGET_IMAGE_FILE": str(path.resolve()) if path else ""},
+            input=contents, capture_output=True, check=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        data = result.stdout
+        offset = struct.unpack_from("<I", data, 10)[0]
+        width, height, planes, bits, compression = struct.unpack_from("<iiHHI", data, 18)
+        if data[:2] != b"BM" or width < 1 or height < 1 or (planes, bits, compression) != (1, 24, 0):
+            raise ValueError
+        stride = (width * 3 + 3) & ~3
+        if offset + height * stride > len(data):
+            raise ValueError
+        rgb = bytearray(width * height * 3)
+        for y in range(height):
+            row_start = offset + (height - 1 - y) * stride
+            scan = data[row_start:row_start + width * 3]
+            start = y * width * 3
+            end = start + width * 3
+            rgb[start:end:3], rgb[start + 1:end:3], rgb[start + 2:end:3] = scan[2::3], scan[1::3], scan[0::3]
+        return BackgroundImage(width, height, bytes(rgb))
+    except (OSError, struct.error, subprocess.SubprocessError, ValueError) as exc:
+        raise ValueError("Не удалось открыть картинку. Выберите доступный файл PNG, JPEG, BMP, GIF или TIFF.") from exc
+
+
+def background_png(image: BackgroundImage) -> bytes:
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", binascii.crc32(tag + data))
+
+    stride = image.width * 3
+    rows = b"".join(b"\x00" + image.rgb[offset:offset + stride]
+                    for offset in range(0, len(image.rgb), stride))
+    header = struct.pack(">IIBBBBB", image.width, image.height, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def read_theme_file(path: Path) -> tuple[dict, bytes | None]:
+    if path.stat().st_size > THEME_FILE_LIMIT:
+        raise ValueError("Файл темы превышает 12 МиБ.")
+    data = read_json(path)
+    if data.get("format") != THEME_FORMAT or data.get("version") != 1 or not isinstance(data.get("theme"), dict):
+        raise ValueError("Выберите JSON-файл темы виджета версии 1.")
+    theme = theme_values(data["theme"])
+    encoded = data.get("image_png")
+    if encoded is None:
+        return theme, None
+    try:
+        if not isinstance(encoded, str):
+            raise ValueError
+        png = base64.b64decode(encoded, validate=True)
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError("Фоновая картинка в JSON повреждена.") from exc
+    return theme, png
+
+
+def card_pixels(
+    width: int, height: int, colors: tuple, radius: int, keyed: bool,
+    card_opacity: float, background: BackgroundImage | None, dimming: float,
+    framing: tuple[float, float, float] = (1.0, 0.5, 0.5), inset: int = CARD_INSET,
+    desktop: BackgroundImage | None = None, glass_tint: float = 0.40,
+) -> bytes:
+    start, end, panel, key = colors
+    radius = min(radius, width // 2, height // 2)
+    inner_radius = max(0, radius - inset)
+    inner_width, inner_height = width - 2 * inset, height - 2 * inset
+    rows = bytearray(f"P6 {width} {height} 255\n".encode("ascii"))
+    panel_bytes = bytes(panel)
+    width_units = max(1, width - 1)
+    if desktop:
+        desktop_x = [3 * min(desktop.width - 1, column * desktop.width // width) for column in range(width)]
+        desktop_y = [3 * desktop.width * min(desktop.height - 1, row * desktop.height // height) for row in range(height)]
+    if background:
+        columns, source_rows = background.cover_samples(width, height, *framing)
+        photo = background.rgb
+        dark = bytes(round(value * (1 - dimming)) for value in range(256))
+
+    for y in range(height):
+        vertical = y / max(1, height - 1)
+        shade = 1 - 0.48 * vertical
+        x = 0
+        middle_row = inset <= y < height - inset
+        while x < width:
+            if card_opacity == 1 and x == inset + inner_radius and middle_row:
+                count = inner_width - 2 * inner_radius
+                if count > 0:
+                    rows.extend(panel_bytes * count)
+                    x += count
+                    continue
+            if keyed and radius and corner_distance(x, y, width, height, radius) > radius + 0.35:
+                rows.extend(key)
+                x += 1
+                continue
+            inside = card_opacity > 0 and middle_row and inset <= x < width - inset
+            inside = inside and corner_distance(
+                x - inset, y - inset, inner_width, inner_height, inner_radius,
+            ) <= inner_radius + 0.4
+            if inside and card_opacity == 1:
+                pixel = panel
+            else:
+                if background:
+                    index = source_rows[y] + columns[x]
+                    pixel = (dark[photo[index]], dark[photo[index + 1]], dark[photo[index + 2]])
+                else:
+                    blend = 0.18 * vertical + 0.82 * (x / width_units)
+                    transition = min(1, max(0, (blend - 0.28) / 0.44))
+                    blend = 0.65 * blend + 0.35 * transition * transition * (3 - 2 * transition)
+                    pixel = tuple(round((a + (b - a) * blend) * shade) for a, b in zip(start, end))
+                if desktop:
+                    index = desktop_y[y] + desktop_x[x]
+                    base = desktop.rgb[index:index + 3]
+                    pixel = tuple(round(a + (b - a) * glass_tint) for a, b in zip(base, pixel))
+                if inside:
+                    pixel = tuple(round(a + (b - a) * card_opacity) for a, b in zip(pixel, panel))
+            if pixel == key:
+                pixel = (*pixel[:2], pixel[2] ^ 1)
+            rows.extend(pixel)
+            x += 1
+
+    return bytes(rows)
+
+
+def display_backdrop(scene: BackgroundImage, width: int, height: int, radius: int, key: tuple) -> bytes:
+    # Scale the already composed scene, then clip at the actual window size.
+    radius = min(radius, width // 2, height // 2)
+    corners = [next(x for x in range(radius + 1) if
+                    corner_distance(x, y, width, height, radius) <= radius + 0.35)
+               for y in range(radius)]
+    x_offsets = [3 * min(scene.width - 1, x * scene.width // width) for x in range(width)]
+    header = f"P6 {width} {height} 255\n".encode("ascii")
+    pixels = bytearray(header)
+    transparent = bytes(key)
+    previous = None
+    scanline = b""
+    for y in range(height):
+        source_y = y * scene.height // height
+        if source_y != previous:
+            start = source_y * scene.width * 3
+            source_row = scene.rgb[start:start + scene.width * 3]
+            if transparent in source_row:
+                visible = bytes((*key[:2], key[2] ^ 1))
+                source_row = b"".join(
+                    visible if source_row[i:i + 3] == transparent else source_row[i:i + 3]
+                    for i in range(0, len(source_row), 3)
+                )
+            scanline = source_row if scene.width == width else b"".join(
+                source_row[offset:offset + 3] for offset in x_offsets
+            )
+            previous = source_y
+        edge_y = min(y, height - 1 - y)
+        clipped = corners[edge_y] if edge_y < radius else 0
+        if clipped:
+            pixels.extend(transparent * clipped)
+            pixels.extend(scanline[clipped * 3:(width - clipped) * 3])
+            pixels.extend(transparent * clipped)
+        else:
+            pixels.extend(scanline)
+    return bytes(pixels)
+
+
+class CodexWidget:
+    def __init__(self):
+        self.cfg = load_cfg()
+        self.style_cfg = self.cfg
+        self.backdrop_image = None
+        self.backdrop_key = None
+        self.backdrop_job = None
+        self.backdrop_is_preview = False
+        self.blur_key = None
+        self.blur_image = None
+        self.desktop_backdrop = None
+        self.image_cache = {}
+        self.preview_image = None
+        self.settings = None
+        self.resize_origin = None
+        self.manual_size = (self.cfg["width"], self.cfg["height"])
+        self.lines = {}
+        self.fonts = {}
+        self.notifications = read_json(NOTIFICATIONS_PATH)
+        self.notifications_dirty = False
+        self.logs: dict[Path, SessionLog] = {}
+        self.recent_paths: set[Path] = set()
+        self.next_discovery = 0.0
+        self.names = {}
+        self.projects = ({}, {})
+        self.names_stamp = None
+        self.projects_stamp = None
+        self.desktop_stamp = None
+        self.desktop_route = None
+        self.desktop_thread = None
+        self.desktop_log = None
+        self.feedback_timer = None
+        self.drag_offset = (0, 0)
+        self.moving_window = False
+        self.sessions_cache: list[SessionLog] = []
+        self.selected_path: Path | None = None
+        self.pinned_manual: bool = False
+
+        self.root = tk.Tk()
+        self.root.overrideredirect(True)
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.geometry(f"+{self.cfg['x']}+{self.cfg['y']}")
+        self.rounded_window = sys.platform == "win32"
+        self.corner_key = None
+
+        self.canvas = tk.Canvas(self.root, width=314, height=198, highlightthickness=0, borderwidth=0, bg=CORNER_KEY)
+        self.canvas.pack(fill="both", expand=True)
+        self.backdrop_item = self.canvas.create_image(0, 0, anchor="nw")
+        self.labels = {
+            name: self.canvas.create_text(0, 0, anchor="nw")
+            for name in ("project", "chat", "stats", "budget", "details")
+        }
+        self.track = self.canvas.create_line(0, 0, 0, 0, width=6, capstyle="round")
+        self.bar = self.canvas.create_line(0, 0, 0, 0, width=6, capstyle="round", state="hidden")
+        self.threshold_mark = self.canvas.create_line(0, 0, 0, 0, width=2, capstyle="round", state="hidden")
+        self.grip_lines = [self.canvas.create_line(0, 0, 0, 0, width=1) for _ in range(2)]
+
+        self.btn_close = tk.Label(self.canvas, text=" ✕ ", cursor="hand2")
+        self.btn_close.bind("<Button-1>", lambda _event: self.close())
+        self.btn_cfg = tk.Label(self.canvas, text=" ⚙ ", cursor="hand2")
+        self.btn_cfg.bind("<Button-1>", lambda _event: self.open_settings())
+
+        self.nav_frame = tk.Frame(self.canvas)
+        self.btn_prev = tk.Label(self.nav_frame, text="◀", cursor="hand2", width=2, padx=1)
+        self.btn_prev.pack(side="left")
+        self.btn_prev.bind("<Button-1>", lambda _event: self.step_chat(-1))
+        self.lbl_idx = tk.Label(self.nav_frame, text="Авто", cursor="hand2", width=11, padx=1)
+        self.lbl_idx.pack(side="left")
+        self.lbl_idx.bind("<Button-1>", self.open_chat_menu)
+        self.btn_next = tk.Label(self.nav_frame, text="▶", cursor="hand2", width=2, padx=1)
+        self.btn_next.pack(side="left")
+        self.btn_next.bind("<Button-1>", lambda _event: self.step_chat(1))
+
+        self.btn_handoff = tk.Button(
+            self.canvas, text="Скопировать заготовку перехода", relief="flat", borderwidth=0,
+            highlightthickness=0, padx=10, pady=4, cursor="hand2", command=self.copy_handoff,
+        )
+        self.close_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_close)
+        self.settings_item = self.canvas.create_window(0, 0, anchor="ne", window=self.btn_cfg)
+        self.nav_item = self.canvas.create_window(0, 0, anchor="ne", window=self.nav_frame)
+        self.handoff_item = self.canvas.create_window(0, 0, anchor="sw", window=self.btn_handoff)
+
+        self.canvas.bind("<Configure>", self.on_canvas_resize)
+        self.canvas.bind("<Motion>", self.update_resize_cursor)
+        self.canvas.bind("<Button-1>", self.start_drag)
+        self.canvas.bind("<B1-Motion>", self.on_drag)
+        self.canvas.bind("<ButtonRelease-1>", self.end_drag)
+        for widget in (self.lbl_idx, self.btn_prev, self.btn_next, self.btn_cfg, self.btn_close, self.btn_handoff):
+            widget.bind("<Enter>", self.on_control_hover)
+            widget.bind("<Leave>", self.on_control_hover)
+        self.apply_style()
+        self.update_desktop_route()
+        self.tick()
+        self.root.after(DESKTOP_POLL_MS, self.poll_desktop_route)
+
+    def close(self):
+        if self.desktop_backdrop is not None:
+            self.desktop_backdrop.close()
+        self.root.destroy()
+
+    def on_resize_grip(self, event) -> bool:
+        return event.x >= self.canvas.winfo_width() - 24 and event.y >= self.canvas.winfo_height() - 24
+
+    def update_resize_cursor(self, event):
+        self.canvas.configure(cursor="size_nw_se" if self.on_resize_grip(event) else "")
+
+    def start_drag(self, event):
+        if self.on_resize_grip(event):
+            self.resize_origin = (event.x_root, event.y_root, self.canvas.winfo_width(), self.canvas.winfo_height())
+        else:
+            self.moving_window = True
+            self.drag_offset = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
+
+    def on_drag(self, event):
+        if self.resize_origin is not None:
+            x, y, width, height = self.resize_origin
+            self.manual_size = (width + event.x_root - x, height + event.y_root - y)
+            self.layout_card()
+        else:
+            x = event.x_root - self.drag_offset[0]
+            y = event.y_root - self.drag_offset[1]
+            self.root.geometry(f"+{x}+{y}")
+            if self.style_cfg["card_blur"]:
+                self.queue_backdrop()
+
+    def end_drag(self, _event):
+        if self.resize_origin is not None:
+            _, _, width, height = self.resize_origin
+            dimensions = (int(self.canvas.cget("width")), int(self.canvas.cget("height")))
+            if dimensions != (width, height):
+                self.manual_size = dimensions
+                self.cfg["width"], self.cfg["height"] = dimensions
+            self.resize_origin = None
+            self.queue_backdrop()
+        elif self.moving_window:
+            self.moving_window = False
+            if self.style_cfg["card_blur"]:
+                self.queue_backdrop()
+        self.cfg["x"] = self.root.winfo_x()
+        self.cfg["y"] = self.root.winfo_y()
+        save_cfg(self.cfg)
+
+    def on_canvas_resize(self, _event):
+        self.layout_card()
+        self.queue_backdrop()
+
+    def queue_backdrop(self):
+        moving = self.moving_window
+        preview = self.resize_origin is not None or moving
+        if self.backdrop_job is not None:
+            if preview and self.backdrop_is_preview:
+                return
+            self.root.after_cancel(self.backdrop_job)
+        self.backdrop_is_preview = preview
+        delay = 16 if moving else 0 if preview else 55
+        self.backdrop_job = self.root.after(delay, self.render_backdrop)
+
+    def background(self, filename: str) -> BackgroundImage | None:
+        if self.preview_image is not None and filename == self.preview_image[0]:
+            return self.preview_image[1]
+        if not filename:
+            return None
+        path = Path(filename)
+        stamp = file_stamp(path)
+        key = (filename, stamp)
+        if key not in self.image_cache:
+            if stamp is None:
+                raise ValueError("Файл фоновой картинки недоступен.")
+            image = load_background_image(path)
+            if len(self.image_cache) >= 3:
+                self.image_cache.pop(next(iter(self.image_cache)))
+            self.image_cache[key] = image
+        return self.image_cache[key]
+
+    def render_backdrop(self):
+        self.backdrop_job = None
+        width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+        if min(width, height) <= 2 * CARD_INSET:
+            return
+        cfg = self.style_cfg
+        palette = (cfg["gradient_start"], cfg["gradient_end"], cfg["bg_color"], self.corner_key)
+        framing = (cfg["image_zoom"], cfg["image_x"], cfg["image_y"])
+        photo_blur, card_blur = cfg["image_blur"], cfg["card_blur"]
+        preview = self.resize_origin is not None or self.moving_window
+        radius = cfg["corner_radius"]
+        desktop = None
+        glass_tint = cfg["glass_tint"]
+        uses_glass = self.rounded_window and card_blur > 0 and cfg["card_opacity"] < 1 and glass_tint < 1
+        if uses_glass:
+            self.backdrop_is_preview = preview
+            self.backdrop_job = self.root.after(30 if preview else 135, self.render_backdrop)
+            try:
+                if self.desktop_backdrop is None:
+                    self.desktop_backdrop = WindowsBackdrop(self.root.winfo_id())
+                desktop = self.desktop_backdrop.capture(width, card_blur, 100 if preview else 210)
+            except (OSError, AttributeError):
+                if self.desktop_backdrop is not None:
+                    self.desktop_backdrop.close()
+        elif self.desktop_backdrop is not None:
+            self.desktop_backdrop.close()
+
+        key = (width, height, palette, radius, cfg["background_image"], cfg["card_opacity"],
+               cfg["image_dimming"], framing, photo_blur, card_blur, glass_tint, preview, desktop)
+        if key == self.backdrop_key:
+            return
+
+        colors = tuple(tuple(value // 257 for value in self.root.winfo_rgb(color)) for color in palette)
+        try:
+            image = self.background(cfg["background_image"])
+        except ValueError:
+            image = None
+
+        if image is not None and photo_blur:
+            resolution = 112 if preview else 300
+            blur_key = (image, width, height, framing, photo_blur, resolution)
+            if blur_key != self.blur_key:
+                self.blur_image = blurred_background(image, width, height, *framing, photo_blur, resolution)
+                self.blur_key = blur_key
+            image = self.blur_image
+            framing = (1.0, 0.5, 0.5)
+        else:
+            self.blur_key = self.blur_image = None
+
+        card_opacity, dimming = cfg["card_opacity"], cfg["image_dimming"]
+        if preview or card_blur:
+            resolution = 112 if preview else (240 if desktop else 340)
+            scale = min(1.0, resolution / max(width, height))
+            sample_width, sample_height = max(1, round(width * scale)), max(1, round(height * scale))
+            sample = card_pixels(sample_width, sample_height, colors, round(radius * scale), False,
+                                 card_opacity, image, dimming, framing, max(1, round(CARD_INSET * scale)),
+                                 desktop=desktop, glass_tint=glass_tint)
+            header = f"P6 {sample_width} {sample_height} 255\n".encode("ascii")
+            rgb = sample[len(header):]
+            if card_blur and desktop is None:
+                rgb = blur_rgb(rgb, sample_width, sample_height, max(1, round(card_blur * scale * 0.7)))
+            scene = BackgroundImage(sample_width, sample_height, rgb)
+            data = display_backdrop(scene, width, height, radius if self.rounded_window else 0, colors[-1])
+        else:
+            data = card_pixels(width, height, colors, radius, self.rounded_window,
+                               card_opacity, image, dimming, framing)
+        self.backdrop_image = tk.PhotoImage(master=self.root, data=data, format="PPM")
+        self.canvas.itemconfigure(self.backdrop_item, image=self.backdrop_image)
+        self.backdrop_key = key
+
+    def on_control_hover(self, event):
+        widget = event.widget
+        cfg = self.style_cfg
+        color = cfg["control_color"]
+        if event.type == tk.EventType.Enter and str(widget.cget("state")) != "disabled":
+            channels = self.root.winfo_rgb(color)
+            color = "#" + "".join(f"{round(c / 257 * 0.82 + 255 * 0.18):02x}" for c in channels)
+        widget.configure(bg=color)
+
+    def apply_style(self, preview: dict | None = None):
+        self.style_cfg = self.cfg if preview is None else self.cfg | preview
+        cfg = self.style_cfg
+        bg, ink, muted, control = (cfg[key] for key in ("bg_color", "text_color", "muted_color", "control_color"))
+        font, size = cfg["font_family"], cfg["font_size"]
+        self.root.attributes("-alpha", float(cfg["alpha"]))
+        self.root.attributes("-topmost", bool(cfg["topmost"]))
+        # Reserve a color absent from the editable palette for Windows color-key clipping.
+        palette = {str(cfg[key]).lower() for key in PALETTES["Закат"]}
+        corner_key = next(color for color in (CORNER_KEY, *(f"#0100{i:02x}" for i in range(3, 16)))
+                          if color not in palette)
+        if corner_key != self.corner_key:
+            self.corner_key = corner_key
+            if self.rounded_window:
+                self.root.attributes("-transparentcolor", corner_key)
+            self.root.configure(bg=corner_key if self.rounded_window else bg)
+            self.canvas.configure(bg=corner_key if self.rounded_window else bg)
+        self.nav_frame.configure(bg=control)
+
+        for name, points, bold in (
+            ("project", size + 1, True), ("chat", size - 1, False), ("stats", size + 5, True),
+            ("budget", size - 1, False), ("details", size - 2, False),
+        ):
+            spec = (font, points, "bold" if bold else "normal")
+            current = self.fonts.get(name)
+            if current is None or current[0] != spec:
+                self.fonts[name] = (spec, tkfont.Font(self.root, font=spec))
+                self.canvas.itemconfigure(self.labels[name], font=self.fonts[name][1])
+
+        self.btn_handoff.configure(
+            bg=control, fg=ink, disabledforeground=muted, activebackground=control,
+            activeforeground=ink, font=(font, size - 1, "bold"),
+        )
+        for widget in (self.btn_cfg, self.btn_close, self.lbl_idx, self.btn_prev, self.btn_next):
+            widget.configure(bg=control, fg=ink, disabledforeground=muted, font=(font, size - 1))
+
+        self.render_selected()
+        self.queue_backdrop()
+
+    def layout_card(self):
+        if not self.fonts or not self.lines:
+            return
+        margin = 18
+        cfg = self.style_cfg
+        handoff_width = self.btn_handoff.winfo_reqwidth()
+        nav_visible = bool(self.sessions_cache)
+        header_width = self.btn_close.winfo_reqwidth() + self.btn_cfg.winfo_reqwidth() + 8
+        if nav_visible:
+            header_width += self.nav_frame.winfo_reqwidth() + 6
+        min_width = max(314, handoff_width + 2 * margin, header_width + 2 * margin + 80)
+        requested_width, requested_height = self.manual_size
+        preferred_width = max(min_width, requested_width or 0)
+        preferred_width = min(preferred_width, max(min_width, self.root.winfo_screenwidth()))
+        # Position controls against the allocated canvas, after Configure reports the new size.
+        width = self.canvas.winfo_width() if self.canvas.winfo_ismapped() else preferred_width
+
+        y = 16
+        label_positions = {}
+        for name, gap in (("project", 3), ("chat", 5), ("stats", 15), ("budget", 2), ("details", 0)):
+            text, color = self.lines[name]
+            item = self.labels[name]
+            if not text:
+                self.canvas.itemconfigure(item, state="hidden")
+                continue
+            font = self.fonts[name][1]
+            available = width - 2 * margin - (header_width if name == "project" else 0)
+            fit = text
+            while len(fit) > 1 and font.measure(fit) > available:
+                fit = shorten(text, len(fit) - 1)
+            label_positions[name] = y
+            self.canvas.coords(item, margin - 1, y)
+            self.canvas.itemconfigure(item, text=fit, fill=color, state="normal")
+            button_height = self.btn_close.winfo_reqheight() if name == "project" else 0
+            y += max(font.metrics("linespace"), button_height) + gap
+
+        min_height = y + self.btn_handoff.winfo_reqheight() + 24
+        preferred_height = max(min_height, requested_height or 0)
+        preferred_height = min(preferred_height, max(min_height, self.root.winfo_screenheight()))
+        if (int(self.canvas.cget("width")), int(self.canvas.cget("height"))) != (preferred_width, preferred_height):
+            self.canvas.configure(width=preferred_width, height=preferred_height)
+        height = self.canvas.winfo_height() if self.canvas.winfo_ismapped() else preferred_height
+
+        x = width - margin
+        self.canvas.coords(self.close_item, x, 16)
+        x -= self.btn_close.winfo_reqwidth() + 4
+        self.canvas.coords(self.settings_item, x, 16)
+        x -= self.btn_cfg.winfo_reqwidth() + 6
+        self.canvas.coords(self.nav_item, x, 16)
+        self.canvas.itemconfigure(self.nav_item, state="normal" if nav_visible else "hidden")
+        self.canvas.coords(self.handoff_item, margin, height - 14)
+
+        for item, length in zip(self.grip_lines, (9, 5)):
+            self.canvas.coords(item, width - 7 - length, height - 7, width - 7, height - 7 - length)
+            self.canvas.itemconfigure(item, fill=cfg["muted_color"])
+
+        scale_y = label_positions["stats"] + self.fonts["stats"][1].metrics("linespace") + 6
+        self.render_scale(margin + 3, width - margin - 4, scale_y)
+
+    def selected_session(self) -> SessionLog | None:
+        return self.logs.get(self.selected_path)
+
+    def display_names(self, session: SessionLog) -> tuple[str, str]:
+        project = resolve_project_label(session.thread_id, session.cwd, self.projects)
+        return project, session.title(self.names)
+
+    def step_chat(self, delta: int):
+        if len(self.sessions_cache) <= 1:
+            return
+        paths = [session.path for session in self.sessions_cache]
+        if self.selected_path in paths:
+            next_index = (paths.index(self.selected_path) + delta) % len(paths)
+        else:
+            next_index = 0 if delta > 0 else len(paths) - 1
+        self.select_chat(paths[next_index])
+
+    def select_chat(self, path: Path | None):
+        self.pinned_manual = path is not None
+        if self.pinned_manual:
+            self.selected_path = path
+        else:
+            self.update_desktop_route()
+            self.refresh_logs()
+            self.refresh_metadata()
+        self.render_selected()
+
+    def open_chat_menu(self, event):
+        if not self.sessions_cache:
+            return
+        cfg = self.style_cfg
+        menu = tk.Menu(
+            self.root, tearoff=0, bg=cfg["bg_color"], fg=cfg["text_color"],
+            activebackground=cfg["control_color"], activeforeground=cfg["text_color"],
+            font=(cfg["font_family"], cfg["font_size"]),
+        )
+        menu.add_command(label="Следить за открытым чатом Codex", command=lambda: self.select_chat(None))
+        menu.add_separator()
+        for session in self.sessions_cache:
+            project, chat_name = self.display_names(session)
+            tokens = token_text(session.tokens) if session.tokens is not None else "—"
+            mark = "● " if session.path == self.selected_path else ""
+            label = f"{mark}{shorten(project, 34)} · {shorten(chat_name, 42)} ({tokens})"
+            menu.add_command(label=label, command=lambda path=session.path: self.select_chat(path))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def copy_handoff(self):
+        session = self.selected_session()
+        if session is None:
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(handoff_prompt(session, *self.display_names(session)))
+        self.btn_handoff.configure(text="Заготовка скопирована")
+        if self.feedback_timer is not None:
+            self.root.after_cancel(self.feedback_timer)
+        self.feedback_timer = self.root.after(2000, self.reset_copy_feedback)
+
+    def reset_copy_feedback(self):
+        self.feedback_timer = None
+        self.btn_handoff.configure(text="Скопировать заготовку перехода")
+
+    def render_scale(self, start: int, end: int, y: int):
+        session = self.selected_session()
+        capacity = session.capacity if session else None
+        tokens = session.tokens if session else None
+        limit = notification_limit(self.cfg, capacity)
+        used = min(1, tokens / capacity) if tokens is not None and capacity else 0
+        cfg = self.style_cfg
+        self.canvas.coords(self.track, start, y, end, y)
+        self.canvas.itemconfigure(self.track, fill=cfg["track_color"])
+        self.canvas.coords(self.bar, start, y, start + max(1, round((end - start) * used)), y)
+        over = tokens is not None and limit is not None and tokens >= limit
+        self.canvas.itemconfigure(
+            self.bar, fill=cfg["warn_color" if over else "accent_color"],
+            state="normal" if used > 0 else "hidden",
+        )
+        if capacity and limit is not None and limit <= capacity:
+            x = start + round((end - start) * limit / capacity)
+            self.canvas.coords(self.threshold_mark, x, y - 5, x, y + 5)
+            self.canvas.itemconfigure(self.threshold_mark, fill=cfg["text_color"], state="normal")
+        else:
+            self.canvas.itemconfigure(self.threshold_mark, state="hidden")
+
+    def render_selected(self):
+        session = self.selected_session()
+        cfg = self.style_cfg
+        ink, muted = cfg["text_color"], cfg["muted_color"]
+        if session is None:
+            title = "Ожидание сессии…"
+            note = ""
+            if self.desktop_thread:
+                title = self.names.get(self.desktop_thread, "Открытый чат Codex")
+                note = "Ожидание локального журнала"
+            elif self.desktop_route is not None:
+                title = "Нет открытого чата Codex"
+                note = "Для этой страницы нет локального счётчика"
+            self.lines = {
+                "project": (title, ink), "chat": ("", muted),
+                "stats": ("—", ink), "budget": (note, muted), "details": ("", muted),
+            }
+            self.lbl_idx.configure(text="Авто")
+            nav_state = "normal" if len(self.sessions_cache) > 1 else "disabled"
+            self.btn_prev.configure(state=nav_state)
+            self.btn_next.configure(state=nav_state)
+            self.btn_handoff.configure(state="disabled")
+            self.layout_card()
+            return
+
+        idx = self.sessions_cache.index(session) + 1
+        total = len(self.sessions_cache)
+        mode = "📌" if self.pinned_manual else "Авто"
+        self.lbl_idx.configure(text=f"{mode} {idx}/{total}")
+        self.btn_prev.configure(state="normal" if total > 1 else "disabled")
+        self.btn_next.configure(state="normal" if total > 1 else "disabled")
+
+        tokens, capacity = session.tokens, session.capacity
+        limit = notification_limit(self.cfg, capacity)
+        over = tokens is not None and limit is not None and tokens >= limit
+        project, chat_name = self.display_names(session)
+        if tokens is None:
+            stats = "Нет замера контекста"
+        elif capacity:
+            stats = f"{token_text(tokens)} / {token_text(capacity)} ({tokens / capacity:.0%})"
+        else:
+            stats = f"{token_text(tokens)} токенов"
+
+        if limit is None:
+            budget = "Порог появится после определения окна"
+        elif tokens is None:
+            budget = f"Порог перехода {token_text(limit)}"
+        elif tokens < limit:
+            budget = f"До перехода {token_text(limit - tokens)}"
+        elif tokens > limit:
+            budget = f"Порог превышен на {token_text(tokens - limit)}"
+        else:
+            budget = "Достигнут порог перехода"
+
+        details = []
+        if session.turn_delta is not None:
+            sign = "+" if session.turn_delta >= 0 else "−"
+            details.append(f"Последний ход {sign}{token_text(abs(session.turn_delta))}")
+        if session.compacted_at:
+            try:
+                local_time = datetime.fromisoformat(session.compacted_at).astimezone()
+                details.append(f"Сжатие {local_time:%d.%m %H:%M}")
+            except ValueError:
+                details.append("Контекст сжат")
+        self.lines = {
+            "project": (project, ink),
+            "chat": (chat_name if cfg["show_chat_name"] else "", muted),
+            "stats": (stats, cfg["warn_color"] if over else ink),
+            "budget": (budget, cfg["warn_color"] if over else muted),
+            "details": (" · ".join(details), muted),
+        }
+        self.btn_handoff.configure(state="normal")
+        self.layout_card()
+
+    def open_settings(self):
+        if self.settings is not None:
+            self.settings.lift()
+            self.settings.focus_set()
+            return
+        win = self.settings = tk.Toplevel(self.root)
+        win.title("Настройки виджета Codex")
+        win.attributes("-topmost", True)
+        win.resizable(False, False)
+        tabs = ttk.Notebook(win)
+        tabs.pack(fill="both", expand=True, padx=12, pady=(12, 0))
+        general = ttk.Frame(tabs, padding=8)
+        appearance = ttk.Frame(tabs, padding=8)
+        background_tab = ttk.Frame(tabs, padding=8)
+        theme_tools = ttk.Frame(tabs, padding=12)
+        tabs.add(general, text="Общие")
+        tabs.add(appearance, text="Оформление")
+        tabs.add(background_tab, text="Фон")
+        tabs.add(theme_tools, text="Темы")
+        read_theme, commit_theme = self.build_theme_editor(appearance, background_tab, theme_tools)
+        pad = {"padx": 12, "pady": 6}
+
+        def close_settings():
+            self.settings = None
+            self.preview_image = None
+            win.destroy()
+            self.apply_style()
+
+        win.protocol("WM_DELETE_WINDOW", close_settings)
+        win.bind("<Escape>", lambda _event: close_settings())
+
+        mode_labels = {"tokens": "Токены", "percent": "Проценты окна"}
+        scope_labels = {"recent": "Все недавние чаты", "selected": "Выбранный чат"}
+
+        tk.Label(general, text="Единицы порога").grid(row=0, column=0, sticky="w", **pad)
+        var_mode = tk.StringVar(value=mode_labels[self.cfg["limit_mode"]])
+        mode_picker = ttk.Combobox(general, textvariable=var_mode, values=list(mode_labels.values()), state="readonly")
+        mode_picker.grid(row=0, column=1, **pad)
+
+        tk.Label(general, text="Порог перехода").grid(row=1, column=0, sticky="w", **pad)
+        var_limit = tk.StringVar(value=str(self.cfg["limit"]))
+        var_percent = tk.StringVar(value=str(self.cfg["limit_percent"]))
+        limit_entry = tk.Entry(general, textvariable=var_limit, width=14)
+        limit_entry.grid(row=1, column=1, sticky="e", **pad)
+
+        def show_limit_units(_event=None):
+            limit_entry.configure(textvariable=var_percent if var_mode.get() == mode_labels["percent"] else var_limit)
+
+        mode_picker.bind("<<ComboboxSelected>>", show_limit_units)
+        show_limit_units()
+
+        tk.Label(general, text="Повтор через сколько токенов").grid(row=2, column=0, sticky="w", **pad)
+        var_repeat = tk.StringVar(value=str(self.cfg["repeat_step"]))
+        tk.Entry(general, textvariable=var_repeat, width=14).grid(row=2, column=1, sticky="e", **pad)
+
+        tk.Label(general, text="Уведомления для").grid(row=3, column=0, sticky="w", **pad)
+        var_scope = tk.StringVar(value=scope_labels[self.cfg["notification_scope"]])
+        ttk.Combobox(general, textvariable=var_scope, values=list(scope_labels.values()), state="readonly").grid(row=3, column=1, **pad)
+
+        var_top = tk.BooleanVar(value=self.cfg["topmost"])
+        tk.Checkbutton(general, text="Поверх всех окон", variable=var_top).grid(row=4, column=0, columnspan=2, sticky="w", **pad)
+
+        var_name = tk.BooleanVar(value=self.cfg["show_chat_name"])
+        tk.Checkbutton(general, text="Показывать имя текущего чата", variable=var_name).grid(row=5, column=0, columnspan=2, sticky="w", **pad)
+
+        var_auto = tk.BooleanVar(value=is_autostart_enabled())
+        tk.Checkbutton(general, text="Запускать при старте Windows", variable=var_auto).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
+
+        def save_and_close():
+            try:
+                limit = int(var_limit.get())
+                percent = int(var_percent.get())
+                repeat = int(var_repeat.get())
+                if limit < 1 or not 1 <= percent <= 100 or repeat < 1:
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("Настройки", "Введите положительные целые числа. Процент порога должен быть от 1 до 100.", parent=win)
+                return
+            try:
+                theme = read_theme()
+                commit_theme(theme)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Оформление", str(exc), parent=win)
+                return
+            self.cfg.update(theme)
+            self.cfg["limit"] = limit
+            self.cfg["limit_percent"] = percent
+            self.cfg["repeat_step"] = repeat
+            self.cfg["limit_mode"] = next(key for key, label in mode_labels.items() if label == var_mode.get())
+            self.cfg["notification_scope"] = next(key for key, label in scope_labels.items() if label == var_scope.get())
+            self.cfg["topmost"] = var_top.get()
+            self.cfg["show_chat_name"] = var_name.get()
+            set_autostart(var_auto.get())
+            save_cfg(self.cfg)
+            close_settings()
+
+        actions = ttk.Frame(win, padding=12)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Отмена", command=close_settings).pack(side="right")
+        ttk.Button(actions, text="Сохранить", command=save_and_close).pack(side="right", padx=(0, 8))
+
+    def build_theme_editor(self, parent, background_tab, theme_tools):
+        pad = {"padx": 6, "pady": 4}
+        palette_keys = {
+            "gradient_start": "Начало градиента", "gradient_end": "Конец градиента",
+            "bg_color": "Фон карточки", "control_color": "Кнопки",
+            "text_color": "Основной текст", "muted_color": "Вторичный текст",
+            "track_color": "Дорожка шкалы", "accent_color": "Заполнение",
+            "warn_color": "Предупреждение",
+        }
+        colors = {key: self.cfg[key] for key in palette_keys}
+        custom_palettes = {
+            name: value for name, value in json_object(self.cfg["custom_palettes"]).items()
+            if name not in PALETTES and isinstance(value, dict) and value.keys() == colors.keys()
+        }
+
+        def matching_palette(preferred=""):
+            choices = PALETTES | custom_palettes
+            if choices.get(preferred) == colors:
+                return preferred
+            return next((name for name, theme in choices.items() if theme == colors), "Своя палитра")
+
+        swatches = {}
+        pending_image = None
+        palette = tk.StringVar(value=matching_palette(self.cfg["palette_name"]))
+        family = tk.StringVar(value=self.cfg["font_family"])
+        font_size = tk.StringVar(value=str(self.cfg["font_size"]))
+        radius = tk.DoubleVar(value=self.cfg["corner_radius"])
+        alpha = tk.DoubleVar(value=self.cfg["alpha"])
+        image_file = tk.StringVar(value=self.cfg["background_image"])
+        dimming = tk.DoubleVar(value=self.cfg["image_dimming"])
+        image_zoom = tk.DoubleVar(value=self.cfg["image_zoom"])
+        image_x = tk.DoubleVar(value=self.cfg["image_x"])
+        image_y = tk.DoubleVar(value=self.cfg["image_y"])
+        image_blur = tk.DoubleVar(value=self.cfg["image_blur"])
+        card_blur = tk.DoubleVar(value=self.cfg["card_blur"])
+        glass_tint = tk.DoubleVar(value=self.cfg["glass_tint"])
+        card_opacity = tk.DoubleVar(value=self.cfg["card_opacity"])
+
+        def read_theme():
+            try:
+                size = int(font_size.get())
+            except ValueError:
+                size = 0
+            if not 8 <= size <= 18:
+                raise ValueError("Размер шрифта должен быть от 8 до 18 пт.")
+            return {
+                **colors,
+                "font_family": family.get(),
+                "font_size": size,
+                "corner_radius": round(radius.get()),
+                "alpha": round(alpha.get(), 2),
+                "background_image": image_file.get(),
+                "image_dimming": round(dimming.get(), 2),
+                "image_zoom": round(image_zoom.get(), 2),
+                "image_x": round(image_x.get(), 2),
+                "image_y": round(image_y.get(), 2),
+                "image_blur": round(image_blur.get()),
+                "card_blur": round(card_blur.get()),
+                "glass_tint": round(glass_tint.get(), 2),
+                "card_opacity": round(card_opacity.get(), 2),
+                "custom_palettes": custom_palettes,
+                "palette_name": palette.get(),
+            }
+
+        def preview(*_args):
+            try:
+                theme = read_theme()
+            except ValueError:
+                return
+            self.apply_style(theme)
+
+        def update_swatches():
+            for key, swatch in swatches.items():
+                swatch.configure(bg=colors[key], activebackground=colors[key])
+
+        def choose_palette(_event):
+            theme = (PALETTES | custom_palettes).get(palette.get())
+            if theme:
+                colors.update(theme)
+                update_swatches()
+                preview()
+
+        def choose_color(key):
+            _, color = colorchooser.askcolor(colors[key], parent=parent.winfo_toplevel(), title=palette_keys[key])
+            if color:
+                colors[key] = color
+                swatches[key].configure(bg=color, activebackground=color)
+                palette.set("Своя палитра")
+                preview()
+
+        ttk.Label(parent, text="Палитра").grid(row=0, column=0, sticky="w", **pad)
+        palette_controls = ttk.Frame(parent)
+        palette_controls.grid(row=0, column=1, columnspan=3, sticky="ew", **pad)
+        picker = ttk.Combobox(palette_controls, textvariable=palette,
+                              values=list(PALETTES | custom_palettes), state="readonly")
+        picker.pack(side="left", fill="x", expand=True)
+        picker.bind("<<ComboboxSelected>>", choose_palette)
+
+        for index, (key, label) in enumerate(palette_keys.items()):
+            row, pair = divmod(index, 2)
+            column = pair * 2
+            ttk.Label(parent, text=label).grid(row=row + 1, column=column, sticky="w", **pad)
+            swatch = tk.Button(parent, width=5, bg=colors[key], activebackground=colors[key],
+                               command=lambda k=key: choose_color(k))
+            swatch.grid(row=row + 1, column=column + 1, sticky="w", **pad)
+            swatches[key] = swatch
+
+        ttk.Separator(parent).grid(row=6, column=0, columnspan=4, sticky="ew", pady=6)
+        ttk.Label(parent, text="Шрифт").grid(row=7, column=0, sticky="w", **pad)
+        families = sorted(set(tkfont.families(self.root)) | {family.get()}, key=str.casefold)
+        font_picker = ttk.Combobox(parent, textvariable=family, values=families, state="readonly")
+        font_picker.grid(row=7, column=1, columnspan=3, sticky="ew", **pad)
+        ttk.Label(parent, text="Размер, пт").grid(row=8, column=0, sticky="w", **pad)
+        ttk.Spinbox(parent, textvariable=font_size, from_=8, to=18, width=6).grid(row=8, column=1, sticky="w", **pad)
+
+        def add_slider(container, row, label, var, start, end, format_value, step=0.01):
+            ttk.Label(container, text=label).grid(row=row, column=0, sticky="w", **pad)
+            slider = ttk.Scale(container, variable=var, from_=start, to=end, takefocus=True)
+            slider.grid(row=row, column=1, columnspan=2, sticky="ew", **pad)
+
+            def nudge(steps):
+                if steps and not slider.instate(("disabled",)):
+                    position = round((var.get() - start) / step) + steps
+                    value = min(end, max(start, round(start + position * step, 6)))
+                    if value != var.get():
+                        var.set(value)
+                return "break"
+
+            wheel_delta = 0
+
+            def on_wheel(event):
+                nonlocal wheel_delta
+                if slider.instate(("disabled",)):
+                    wheel_delta = 0
+                    return "break"
+                if wheel_delta * event.delta < 0:
+                    wheel_delta = 0
+                wheel_delta += event.delta
+                steps = int(wheel_delta / 120)
+                wheel_delta -= steps * 120
+                slider.focus_set()
+                return nudge(steps)
+
+            slider.bind("<Button-1>", lambda _event: slider.focus_set(), add="+")
+            slider.bind("<MouseWheel>", on_wheel)
+            slider.bind("<Left>", lambda _event: nudge(-1))
+            slider.bind("<Right>", lambda _event: nudge(1))
+            if sys.platform.startswith("linux"):
+                slider.bind("<Button-4>", lambda _event: nudge(1))
+                slider.bind("<Button-5>", lambda _event: nudge(-1))
+
+            value_label = ttk.Label(container, text=format_value(var.get()), width=7)
+            value_label.grid(row=row, column=3, sticky="w", **pad)
+            var.trace_add("write", lambda *_args: value_label.configure(text=format_value(var.get())))
+            return slider
+
+        percent = lambda value: f"{value:.0%}"
+        pixels = lambda value: f"{round(value)} px"
+        add_slider(parent, 9, "Радиус углов", radius, 0, 32, pixels, step=1)
+        add_slider(parent, 10, "Непрозрачность окна", alpha, 0.25, 1, percent)
+        add_slider(parent, 11, "Непрозрачность карточки", card_opacity, 0, 1, percent)
+        add_slider(parent, 12, "Матовое стекло", card_blur, 0, 32, pixels, step=1)
+        add_slider(parent, 13, "Непрозрачность градиента или картинки", glass_tint, 0, 1, percent)
+
+        background_tab.columnconfigure(1, weight=1)
+        background_tab.columnconfigure(2, weight=1)
+        def offset_percent(value):
+            offset = round(200 * value - 100)
+            return f"{offset:+d}%" if offset else "0%"
+
+        background_controls = [
+            add_slider(background_tab, 3, "Масштаб", image_zoom, 1, 3, percent),
+            add_slider(background_tab, 4, "Сдвиг по горизонтали", image_x, 0, 1, offset_percent),
+            add_slider(background_tab, 5, "Сдвиг по вертикали", image_y, 0, 1, offset_percent),
+            add_slider(background_tab, 6, "Размытие", image_blur, 0, 24, pixels, step=1),
+            add_slider(background_tab, 7, "Затемнение картинки", dimming, 0, 1, percent),
+        ]
+
+        def image_label():
+            filename = image_file.get()
+            if not filename:
+                return "Градиент"
+            if pending_image and filename == str(pending_image[0]):
+                return "Картинка из файла темы"
+            name = shorten(Path(filename).name, 40)
+            return name if Path(filename).is_file() else f"{name} · файл отсутствует"
+
+        image_caption = ttk.Label(background_tab, text=image_label())
+        image_caption.grid(row=0, column=1, columnspan=3, sticky="w", **pad)
+        ttk.Label(background_tab, text="Фон виджета").grid(row=0, column=0, sticky="w", **pad)
+
+        def choose_image():
+            filename = filedialog.askopenfilename(
+                parent=parent.winfo_toplevel(), title="Выберите картинку для фона",
+                filetypes=[("Картинки", "*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff")],
+            )
+            if not filename:
+                return
+            try:
+                self.background(filename)
+            except ValueError as exc:
+                messagebox.showerror("Фон виджета", str(exc), parent=parent.winfo_toplevel())
+                return
+            if not image_file.get() and card_opacity.get() == 1:
+                card_opacity.set(0.25)
+            image_file.set(filename)
+
+        def reset_framing():
+            image_zoom.set(1)
+            image_x.set(0.5)
+            image_y.set(0.5)
+
+        def update_image_controls():
+            image_caption.configure(text=image_label())
+            state = "normal" if image_file.get() else "disabled"
+            clear_image.configure(state=state)
+            reset_image.configure(state=state)
+            for slider in background_controls:
+                slider.configure(state=state)
+
+        def update_image(*_args):
+            update_image_controls()
+            preview()
+
+        ttk.Button(background_tab, text="Выбрать картинку…", command=choose_image).grid(
+            row=1, column=0, columnspan=2, sticky="w", **pad,
+        )
+        clear_image = ttk.Button(background_tab, text="Вернуть градиент", command=lambda: image_file.set(""))
+        clear_image.grid(row=1, column=2, columnspan=2, sticky="w", **pad)
+        reset_image = ttk.Button(background_tab, text="Сбросить кадрирование", command=reset_framing)
+        reset_image.grid(row=8, column=0, columnspan=3, sticky="w", **pad)
+        update_image_controls()
+        image_file.trace_add("write", update_image)
+
+        for var in (family, font_size, radius, alpha, dimming, card_opacity, image_zoom, image_x, image_y, image_blur, card_blur, glass_tint):
+            var.trace_add("write", preview)
+
+        dialog = parent.winfo_toplevel()
+        status = ttk.Label(theme_tools, wraplength=355)
+        status.grid(row=3, column=0, sticky="w", pady=(8, 0))
+
+        def save_palette():
+            prompt = simpledialog.askstring("Сохранить палитру", "Название палитры", parent=dialog)
+            name = prompt.strip() if prompt else ""
+            if not name:
+                return
+            if len(name) > 60 or name in PALETTES or name == "Своя палитра":
+                messagebox.showerror("Палитра", "Выберите свободное название длиной до 60 символов.", parent=dialog)
+                return
+            if name in custom_palettes and not messagebox.askyesno(
+                "Палитра", f"Обновить палитру «{name}»?", parent=dialog,
+            ):
+                return
+            custom_palettes[name] = dict(colors)
+            picker.configure(values=list(PALETTES | custom_palettes))
+            palette.set(name)
+        def delete_palette():
+            name = palette.get()
+            if name in PALETTES or name not in custom_palettes:
+                return
+            del custom_palettes[name]
+            picker.configure(values=list(PALETTES | custom_palettes))
+            palette.set(matching_palette())
+
+        def update_palette_buttons(*_args):
+            remove_palette.configure(state="normal" if palette.get() in custom_palettes else "disabled")
+
+        ttk.Button(palette_controls, text="+", width=3, command=save_palette).pack(side="left", padx=(4, 0))
+        remove_palette = ttk.Button(palette_controls, text="−", width=3, command=delete_palette)
+        remove_palette.pack(side="left", padx=(3, 0))
+        palette.trace_add("write", update_palette_buttons)
+        update_palette_buttons()
+
+        def export_theme():
+            try:
+                theme = read_theme()
+                image = self.background(theme["background_image"])
+                document = {
+                    "format": THEME_FORMAT, "version": 1,
+                    "theme": {key: theme[key] for key in THEME_KEYS},
+                }
+                if image is not None:
+                    document["image_png"] = base64.b64encode(background_png(image)).decode("ascii")
+            except ValueError as exc:
+                messagebox.showerror("Экспорт темы", str(exc), parent=dialog)
+                return
+            filename = filedialog.asksaveasfilename(
+                parent=dialog, title="Экспорт темы", defaultextension=".json",
+                initialfile="codex-widget-theme.json", filetypes=[("Тема JSON", "*.json")],
+            )
+            if filename:
+                try:
+                    write_json(Path(filename), document)
+                    status.configure(text=f"Тема сохранена в {Path(filename).name}.")
+                except OSError as exc:
+                    messagebox.showerror("Экспорт темы", str(exc), parent=dialog)
+
+        def import_theme():
+            nonlocal pending_image
+            filename = filedialog.askopenfilename(
+                parent=dialog, title="Импорт темы", filetypes=[("Тема JSON", "*.json")],
+            )
+            if not filename:
+                return
+            try:
+                theme, png = read_theme_file(Path(filename))
+                image = load_background_image(None, png) if png is not None else None
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Импорт темы", str(exc), parent=dialog)
+                return
+            pending_image = None
+            self.preview_image = None
+            if image is not None:
+                png = background_png(image)
+                target = CODEX_DIR / "widget-backgrounds" / (hashlib.sha256(png).hexdigest() + ".png")
+                pending_image = (target, png)
+                self.preview_image = (str(target), image)
+            colors.update({key: theme[key] for key in palette_keys})
+            update_swatches()
+            palette.set(matching_palette())
+            imported_font = theme["font_family"]
+            font_picker.configure(values=sorted(set(families) | {imported_font}, key=str.casefold))
+            family.set(imported_font)
+            font_size.set(str(theme["font_size"]))
+            radius.set(theme["corner_radius"])
+            alpha.set(theme["alpha"])
+            dimming.set(theme["image_dimming"])
+            image_zoom.set(theme["image_zoom"])
+            image_x.set(theme["image_x"])
+            image_y.set(theme["image_y"])
+            image_blur.set(theme["image_blur"])
+            card_blur.set(theme["card_blur"])
+            glass_tint.set(theme["glass_tint"])
+            card_opacity.set(theme["card_opacity"])
+            image_file.set(str(pending_image[0]) if pending_image else "")
+            app_status = "Тема загружена в предпросмотр. Нажмите «Сохранить», чтобы применить её."
+            status.configure(text=app_status)
+
+        def commit_theme(theme: dict):
+            if pending_image is None or theme["background_image"] != str(pending_image[0]):
+                return
+            target, png = pending_image
+            if target.is_file():
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = None
+            try:
+                with NamedTemporaryFile(dir=target.parent, delete=False) as f:
+                    temporary = Path(f.name)
+                    f.write(png)
+                temporary.replace(target)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+
+        for row, title, action in (
+            (0, "Экспортировать тему в JSON…", export_theme),
+            (1, "Импортировать тему из JSON…", import_theme),
+        ):
+            ttk.Button(theme_tools, text=title, command=action).grid(row=row, column=0, sticky="w", pady=4)
+        return read_theme, commit_theme
+
+    def update_desktop_route(self) -> bool:
+        path = DESKTOP_STATE_PATH
+        stamp = tuple(file_stamp(file) for file in (path, path.with_name(path.name + "-wal")))
+        if stamp == self.desktop_stamp:
+            return False
+        try:
+            route = load_desktop_route(path) if stamp[0] is not None else None
+        except (sqlite3.Error, ValueError):
+            return False
+        self.desktop_stamp = stamp
+        if route == self.desktop_route:
+            return False
+        thread_id = local_thread_id(route)
+        if thread_id != self.desktop_thread:
+            self.desktop_log = None
+        self.desktop_route, self.desktop_thread = route, thread_id
+        return True
+
+    def poll_desktop_route(self):
+        try:
+            if self.update_desktop_route():
+                self.refresh_logs()
+                self.refresh_metadata()
+                self.render_selected()
+                self.check_notifications()
+        finally:
+            self.root.after(DESKTOP_POLL_MS, self.poll_desktop_route)
+
+    def find_desktop_log(self, recent_paths) -> Path | None:
+        if self.desktop_thread is None:
+            return None
+        if self.desktop_log is not None and file_stamp(self.desktop_log):
+            return self.desktop_log
+        suffix = f"{self.desktop_thread}.jsonl"
+        path = next((path for path in recent_paths if path.name.lower().endswith(suffix)), None)
+        if path is None:
+            path = next((entry for folder in (SESSIONS_DIR, ARCHIVED_SESSIONS_DIR)
+                         for entry in folder.rglob(f"*{suffix}") if file_stamp(entry)), None)
+        self.desktop_log = path
+        return path
+
+    def refresh_metadata(self):
+        stamp = file_stamp(GLOBAL_STATE_PATH)
+        if stamp != self.projects_stamp:
+            self.projects = load_projects()
+            self.projects_stamp = stamp
+
+        paths = [INDEX_PATH]
+        for db in state_databases():
+            paths.extend((db, db.with_name(db.name + "-wal")))
+        stamp = tuple((path, file_stamp(path)) for path in paths)
+        if stamp != self.names_stamp:
+            self.names = load_thread_names()
+            self.names_stamp = stamp
+
+    def refresh_logs(self):
+        now = time.time()
+        cutoff = (now - ACTIVE_SECONDS) * 1_000_000_000
+        active = {}
+        if time.monotonic() >= self.next_discovery:
+            for path in SESSIONS_DIR.rglob("*.jsonl"):
+                stamp = file_stamp(path)
+                if stamp and stamp[3] >= cutoff:
+                    active[path] = stamp
+            self.next_discovery = time.monotonic() + 10
+        else:
+            for path in self.recent_paths:
+                stamp = file_stamp(path)
+                if stamp and stamp[3] >= cutoff:
+                    active[path] = stamp
+
+        self.recent_paths = set(active)
+        desktop_log = self.find_desktop_log(active)
+        pinned = self.selected_path if self.pinned_manual else None
+        for path in (desktop_log, pinned):
+            if path is not None and path not in active:
+                stamp = file_stamp(path)
+                if stamp:
+                    active[path] = stamp
+
+        sessions = []
+        for path, stamp in sorted(active.items(), key=lambda item: (item[1][3], item[0]), reverse=True):
+            session = self.logs.get(path)
+            previous = session.stamp if session else None
+            if (session is None or previous and (
+                stamp[:2] != previous[:2] or stamp[2] < previous[2]
+                or stamp[2] == previous[2] and stamp[3] != previous[3]
+            )):
+                session = SessionLog(path)
+            if stamp != session.stamp:
+                try:
+                    session.read_new_lines(stamp)
+                except OSError:
+                    pass
+            sessions.append(session)
+
+        self.sessions_cache = sessions
+        self.logs = {session.path: session for session in sessions}
+        if not self.pinned_manual or self.selected_path not in self.logs:
+            if self.desktop_route is not None:
+                self.selected_path = desktop_log if desktop_log in self.logs else None
+            else:
+                self.selected_path = sessions[0].path if sessions else None
+            self.pinned_manual = False
+
+    def check_notifications(self):
+        scope = self.cfg["notification_scope"]
+        mode = self.cfg["limit_mode"]
+        level = self.cfg["limit_percent"] if mode == "percent" else self.cfg["limit"]
+        policy_key = f"{mode}:{level}"
+        for session in self.sessions_cache:
+            if scope == "selected":
+                if session.path != self.selected_path:
+                    continue
+            elif session.path not in self.recent_paths:
+                continue
+            tokens, capacity = session.tokens, session.capacity
+            limit = notification_limit(self.cfg, capacity)
+            if tokens is None or limit is None or tokens < limit:
+                continue
+            previous = json_object(self.notifications.get(session.key))
+            previous_tokens = previous.get("tokens")
+            if (previous.get("policy") == policy_key and type(previous_tokens) is int
+                    and tokens < previous_tokens + self.cfg["repeat_step"]):
+                continue
+            project, chat_name = self.display_names(session)
+            stats = token_text(tokens)
+            if capacity:
+                stats += f" / {token_text(capacity)} ({tokens / capacity:.0%})"
+            try:
+                send_toast("Codex: пора в новый чат", f"{shorten(project, 34)} · {shorten(chat_name, 42)}\n{stats}")
+            except OSError:
+                continue
+            self.notifications.pop(session.key, None)
+            self.notifications[session.key] = {"policy": policy_key, "tokens": tokens}
+            self.notifications_dirty = True
+        if self.notifications_dirty:
+            while len(self.notifications) > 256:
+                self.notifications.pop(next(iter(self.notifications)))
+            try:
+                write_json(NOTIFICATIONS_PATH, self.notifications)
+            except OSError:
+                return
+            self.notifications_dirty = False
+
+    def tick(self):
+        try:
+            self.refresh_logs()
+            if self.sessions_cache or self.desktop_thread:
+                self.refresh_metadata()
+            self.render_selected()
+            self.check_notifications()
+        finally:
+            self.root.after(POLL_MS, self.tick)
+
+    def run(self):
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    CodexWidget().run()
