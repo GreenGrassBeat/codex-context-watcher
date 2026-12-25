@@ -8,7 +8,11 @@ import re
 import struct
 import zlib
 import tkinter as tk
+import webbrowser
 from math import hypot
+from queue import Empty, Queue
+from threading import Thread
+from urllib.request import Request, urlopen
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,6 +39,11 @@ DESKTOP_POLL_MS = 400
 ACTIVE_SECONDS = 3600
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "CodexContextWidget"
+APP_VERSION = (1, 1, 3)
+REPOSITORY = "GreenGrassBeat/codex-context-watcher"
+REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
+LATEST_RELEASE_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+RELEASE_ASSET = "codex_widget.pyw"
 
 CORNER_KEY = "#010002"
 CARD_INSET = 7
@@ -93,6 +102,14 @@ PALETTES = {
 
 LANGUAGES = {"en": "English", "ru": "Russian"}
 ENGLISH = {
+    'Версия {version}': 'Version {version}',
+    'Проверить обновления': 'Check for updates',
+    'Проверяем GitHub…': 'Checking GitHub…',
+    'Обновлений нет.': 'No updates available.',
+    'Доступна версия {version}.': 'Version {version} is available.',
+    'Не удалось проверить обновления. Попробуйте ещё раз.': 'Could not check for updates. Try again.',
+    'Скачать {filename}': 'Download {filename}',
+    'Открыть релиз': 'Open release',
     'Закат': 'Sunset',
     'Полночь': 'Midnight',
     'Графит': 'Graphite',
@@ -241,6 +258,39 @@ THEME_KEYS = (*PALETTES["Закат"], "corner_radius", "font_family", "font_siz
               "alpha", "image_dimming", "image_zoom", "image_x", "image_y", "image_blur", "card_blur", "glass_tint", "card_opacity")
 THEME_FORMAT = "codex-context-widget-theme"
 THEME_FILE_LIMIT = 12 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class GitHubRelease:
+    tag: str
+    version: tuple[int, int, int]
+    download_url: str | None
+
+    @property
+    def page_url(self) -> str:
+        return f"{REPOSITORY_URL}/releases/tag/{self.tag}"
+
+
+def fetch_latest_release() -> GitHubRelease:
+    request = Request(LATEST_RELEASE_URL, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "CodexContextWatcher",
+    })
+    with urlopen(request, timeout=8) as response:
+        payload = json_object(json.load(response))
+
+    tag = payload.get("tag_name")
+    version = re.fullmatch(r"v?([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})", tag or "") if isinstance(tag, str) else None
+    if version is None:
+        raise ValueError("Invalid GitHub release tag")
+
+    expected = f"{REPOSITORY_URL}/releases/download/{tag}/{RELEASE_ASSET}"
+    assets = payload.get("assets")
+    has_download = isinstance(assets, list) and any(
+        isinstance(asset, dict) and asset.get("name") == RELEASE_ASSET
+        and asset.get("browser_download_url") == expected for asset in assets
+    )
+    return GitHubRelease(tag, tuple(map(int, version.groups())), expected if has_download else None)
 
 
 def theme_values(data: dict, language: str = "ru") -> dict:
@@ -1736,6 +1786,11 @@ class CodexWidget:
         language_picker.current(list(LANGUAGES).index(self.cfg["language"]))
         language_picker.grid(row=7, column=1, **pad)
 
+        general.rowconfigure(8, weight=1)
+        updates = ttk.Frame(general)
+        updates.grid(row=9, column=0, columnspan=2, sticky="ew", **pad)
+        self.build_update_controls(updates)
+
         def save_and_close():
             try:
                 limit = int(var_limit.get())
@@ -1767,8 +1822,66 @@ class CodexWidget:
 
         actions = ttk.Frame(win, padding=12)
         actions.pack(fill="x")
+        version = "v" + ".".join(map(str, APP_VERSION))
+        ttk.Label(actions, text=self.tr("Версия {version}").format(version=version)).pack(side="left")
         ttk.Button(actions, text=self.tr("Отмена"), command=close_settings).pack(side="right")
         ttk.Button(actions, text=self.tr("Сохранить"), command=save_and_close).pack(side="right", padx=(0, 8))
+
+    def build_update_controls(self, parent):
+        pending: Queue[GitHubRelease | None] = Queue()
+        poll_job = None
+        status = ttk.Label(parent, wraplength=310)
+        download = ttk.Button(parent)
+        actions = ttk.Frame(parent)
+        actions.pack(fill="x")
+
+        def show_status(message):
+            status.configure(text=message)
+            if not status.winfo_manager():
+                status.pack(anchor="w", before=actions, pady=(0, 4))
+
+        def worker():
+            try:
+                pending.put(fetch_latest_release())
+            except (OSError, ValueError):
+                pending.put(None)
+
+        def poll():
+            nonlocal poll_job
+            try:
+                latest = pending.get_nowait()
+            except Empty:
+                poll_job = parent.after(100, poll)
+                return
+            poll_job = None
+            check.configure(state="normal")
+            if latest is None:
+                show_status(self.tr("Не удалось проверить обновления. Попробуйте ещё раз."))
+            elif latest.version <= APP_VERSION:
+                show_status(self.tr("Обновлений нет."))
+            else:
+                show_status(self.tr("Доступна версия {version}.").format(version=latest.tag))
+                label = self.tr("Скачать {filename}").format(filename=RELEASE_ASSET) if latest.download_url else self.tr("Открыть релиз")
+                link = latest.download_url or latest.page_url
+                download.configure(text=label, command=lambda: webbrowser.open(link))
+                download.pack(anchor="w", before=actions, pady=(0, 6))
+
+        def start_check():
+            nonlocal poll_job
+            check.configure(state="disabled")
+            download.pack_forget()
+            show_status(self.tr("Проверяем GitHub…"))
+            Thread(target=worker, daemon=True).start()
+            poll_job = parent.after(100, poll)
+
+        def cancel_check(event):
+            if event.widget is parent and poll_job is not None:
+                parent.after_cancel(poll_job)
+
+        check = ttk.Button(actions, text=self.tr("Проверить обновления"), command=start_check)
+        check.pack(side="left")
+        ttk.Button(actions, text="GitHub", command=lambda: webbrowser.open(REPOSITORY_URL)).pack(side="left", padx=(8, 0))
+        parent.bind("<Destroy>", cancel_check)
 
     def build_theme_editor(self, parent, background_tab, theme_tools):
         pad = {"padx": 6, "pady": 4}
