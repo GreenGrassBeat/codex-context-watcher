@@ -29,3 +29,7 @@ The widget reads local Codex logs and desktop state from `%USERPROFILE%\.codex` 
 The optional frosted-glass effect processes the area behind the widget in memory. The widget does not upload chats or screen pixels. Windows may omit the widget from screenshots while the effect is enabled.
 
 Settings and notification history are saved in `widget_settings.json` and `widget_notifications.json` in the Codex directory. Imported theme images are saved in `widget-backgrounds` there.
+
+## License
+
+[MIT License](LICENSE)
