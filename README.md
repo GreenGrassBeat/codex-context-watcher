@@ -8,9 +8,17 @@ A small Windows widget that shows how much context the current Codex chat is usi
 
 ## Install
 
+### Windows x64
+
+[**Download CodexContextWatcher.exe**](https://github.com/GreenGrassBeat/codex-context-watcher/releases/latest/download/CodexContextWatcher.exe) and double-click it while the Codex desktop app is running. **You don’t need to install Python.**
+
+### Python script
+
 1. Install [Python for Windows](https://www.python.org/downloads/windows/) with Tkinter. The widget requires Python 3.10 or later and was tested on Windows 11.
 2. Download [`codex_widget.pyw`](https://github.com/GreenGrassBeat/codex-context-watcher/releases/latest/download/codex_widget.pyw) from the latest release.
 3. Double-click the file while using the Codex desktop app. If Windows asks which app to use, select Python. No additional Python packages are needed.
+
+## Settings
 
 Open the gear menu to set your threshold, choose whether the open chat or all recent chats can notify you, or enable launch at Windows startup. Choose English or Russian under **General → Interface language**.
 

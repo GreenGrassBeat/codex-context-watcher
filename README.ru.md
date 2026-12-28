@@ -8,9 +8,17 @@
 
 ## Установка
 
+### Windows x64
+
+[**Скачайте CodexContextWatcher.exe**](https://github.com/GreenGrassBeat/codex-context-watcher/releases/latest/download/CodexContextWatcher.exe) и запустите его двойным щелчком при открытом настольном приложении Codex. **Устанавливать Python не нужно.**
+
+### Скрипт Python
+
 1. Установите [Python для Windows](https://www.python.org/downloads/windows/) с Tkinter. Требуется Python 3.10 или новее. Виджет проверен на Windows 11.
 2. Скачайте [`codex_widget.pyw`](https://github.com/GreenGrassBeat/codex-context-watcher/releases/latest/download/codex_widget.pyw) из последнего релиза.
 3. Откройте файл двойным щелчком во время работы в настольном Codex. Если Windows предложит выбрать приложение, укажите Python. Дополнительные пакеты Python не нужны.
+
+## Настройки
 
 В меню с шестерёнкой можно задать порог, выбрать уведомления для открытого чата или всех недавних и включить запуск вместе с Windows. Язык интерфейса можно выбрать в разделе **Общие → Язык интерфейса**.
 
