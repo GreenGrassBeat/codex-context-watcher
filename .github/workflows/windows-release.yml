@@ -1,0 +1,60 @@
+name: Build Windows executable
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+
+jobs:
+  windows:
+    if: github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+          architecture: x64
+
+      - name: Check that the tag matches the widget version
+        shell: python
+        run: |
+          import os, runpy
+          version = runpy.run_path("codex_widget.pyw")["APP_VERSION"]
+          expected = "v" + ".".join(map(str, version))
+          if os.environ["GITHUB_REF_NAME"] != expected:
+              raise SystemExit(f"APP_VERSION requires tag {expected}")
+
+      - name: Install PyInstaller
+        run: 'python -m pip install --only-binary=:all: pyinstaller==6.22.3'
+
+      - name: Build standalone Windows application
+        run: >-
+          python -m PyInstaller --clean --noconfirm --onefile --windowed
+          --noupx --name CodexContextWatcher codex_widget.pyw
+
+      - name: Attach EXE to the matching release or create a draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          exe="dist/CodexContextWatcher.exe"
+          test -s "$exe"
+          if gh release view "$tag" --json tagName > /dev/null; then
+            gh release upload "$tag" "$exe"
+          else
+            gh release create "$tag" "$exe" --draft --verify-tag \
+              --title "Codex Context Watcher $tag"
+          fi
