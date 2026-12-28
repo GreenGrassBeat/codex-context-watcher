@@ -40,7 +40,42 @@ DESKTOP_POLL_MS = 400
 ACTIVE_SECONDS = 3600
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "CodexContextWidget"
-APP_VERSION = (1, 2, 1)
+APP_VERSION = (1, 3, 0)
+# The 16 and 32 px frames of assets/CodexContextWatcher.ico keep the script standalone.
+APP_ICONS = (
+    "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",
+)
 GITHUB_ICON = (
     "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAA"
     "DsMAAA7DAcdvqGQAAAD8SURBVDhPlZOrjoJBDEaPRCKRSCQSieQRkEjkypU4JBLJIyCRSB4DiUQid3OaKRkmP7cvaebSfp3e"
@@ -179,6 +214,9 @@ ENGLISH = {
     'Поверх всех окон': 'Always on top',
     'Показывать имя текущего чата': 'Show the current chat title',
     'Запускать при старте Windows': 'Start with Windows',
+    'Сворачивать в трей при закрытии': 'Minimize to tray on close',
+    'Показать виджет': 'Show widget',
+    'Выход': 'Exit',
     'Язык интерфейса': 'Interface language',
     'Настройки': 'Settings',
     'Введите положительные целые числа. Процент порога должен быть от 1 до 100.': 'Enter positive whole numbers. The percentage threshold must be between 1 and 100.',
@@ -262,6 +300,7 @@ DEFAULT_CFG = {
     "repeat_step": 50000,
     "alpha": 0.90,
     "topmost": True,
+    "close_to_tray": False,
     "show_chat_name": True,
     "x": 1200,
     "y": 40,
@@ -815,6 +854,75 @@ def win_api(lib, name, result, *args):
     return function
 
 
+class WindowsShell:
+    """Keep Tk's borderless wrapper on the taskbar and receive notification-area events."""
+
+    TRAY_MESSAGE = 0x8000 + 51
+
+    class IconData(ctypes.Structure):
+        # NOTIFYICONDATAW v1, using the original 64-character tooltip.
+        _fields_ = [
+            ("size", wintypes.DWORD), ("window", wintypes.HWND), ("id", wintypes.UINT),
+            ("flags", wintypes.UINT), ("message", wintypes.UINT), ("icon", wintypes.HICON),
+            ("tip", wintypes.WCHAR * 64),
+        ]
+
+    def __init__(self, widget):
+        self.widget = widget
+        w = wintypes
+        user = ctypes.WinDLL("user32")
+        controls = ctypes.WinDLL("comctl32")
+        shell = ctypes.WinDLL("shell32")
+        api = win_api
+        ancestor = api(user, "GetAncestor", w.HWND, w.HWND, w.UINT)
+        self.hwnd = ancestor(widget.root.winfo_id(), 2)
+        get_style = api(user, "GetWindowLongW", w.LONG, w.HWND, ctypes.c_int)
+        set_style = api(user, "SetWindowLongW", w.LONG, w.HWND, ctypes.c_int, w.LONG)
+        # Set WS_EX_APPWINDOW, clear WS_EX_TOOLWINDOW before the first ShowWindow.
+        set_style(self.hwnd, -20, (get_style(self.hwnd, -20) | 0x40000) & ~0x80)
+        set_style(self.hwnd, -16, get_style(self.hwnd, -16) | 0x20000)  # WS_MINIMIZEBOX
+        self.show = api(user, "ShowWindow", w.BOOL, w.HWND, ctypes.c_int)
+        self.foreground = api(user, "SetForegroundWindow", w.BOOL, w.HWND)
+        self.restart = api(user, "RegisterWindowMessageW", w.UINT, w.LPCWSTR)("TaskbarCreated")
+        send = api(user, "SendMessageW", w.LPARAM, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+        icon = send(self.hwnd, 0x7F, 0, 0)  # WM_GETICON, ICON_SMALL
+        self.data = self.IconData(ctypes.sizeof(self.IconData), self.hwnd, 1, 7,
+                                  self.TRAY_MESSAGE, icon, "Codex Context Watcher")
+        self.notify = api(shell, "Shell_NotifyIconW", w.BOOL, w.DWORD, ctypes.POINTER(self.IconData))
+        args = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+        proc = ctypes.WINFUNCTYPE(w.LPARAM, *args, w.WPARAM, w.WPARAM)
+        self.default = api(controls, "DefSubclassProc", w.LPARAM, *args)
+        install = api(controls, "SetWindowSubclass", w.BOOL, w.HWND, proc, w.WPARAM, w.WPARAM)
+        self.remove = api(controls, "RemoveWindowSubclass", w.BOOL, w.HWND, proc, w.WPARAM)
+        self.callback = proc(self.window_message)
+        self.installed = bool(icon and install(self.hwnd, self.callback, 1, 0))
+        self.ensure_icon()
+
+    def ensure_icon(self):
+        return self.installed and (self.notify(1, self.data) or self.notify(0, self.data))
+
+    def window_message(self, hwnd, message, wp, lp, subclass, data):
+        if message == self.TRAY_MESSAGE and wp == self.data.id:
+            if lp == 0x0202:  # WM_LBUTTONUP
+                self.widget.root.after_idle(self.widget.show_widget)
+            elif lp == 0x0205:  # WM_RBUTTONUP
+                self.widget.root.after_idle(self.widget.show_tray_menu)
+            return 0
+        if self.restart and message == self.restart:
+            self.widget.root.after_idle(self.restore_icon)
+        return self.default(hwnd, message, wp, lp)
+
+    def restore_icon(self):
+        if not self.ensure_icon() and self.widget.root.state() == "withdrawn":
+            self.widget.show_widget()
+
+    def close(self):
+        if self.installed:
+            self.notify(2, self.data)
+            self.remove(self.hwnd, self.callback, 1)
+            self.installed = False
+
+
 class ResizePreview:
     """Present the complete Tk client area and its new bounds in one Windows update."""
 
@@ -1289,12 +1397,18 @@ class CodexWidget:
         self.selected_context = ("", "")
 
         self.root = tk.Tk()
+        self.root.withdraw()
+        self.shell = None
+        self.tray_menu = None
         # Keep the window mapped for layout and desktop capture, but hide the unfinished frame.
         self.root.attributes("-alpha", 0.0)
         self.root.title("Codex Context Watcher")
         self.root.overrideredirect(True)
         self.root.bind("<Map>", self.on_restore)
-        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.protocol("WM_DELETE_WINDOW", self.request_close)
+        icons = [tk.PhotoImage(master=self.root, data=data) for data in APP_ICONS]
+        self.root.iconphoto(True, *icons)
+        self.root.iconphoto(False, *icons)
         self.root.geometry(f"+{self.cfg['x']}+{self.cfg['y']}")
         self.rounded_window = sys.platform == "win32"
         self.corner_key = None
@@ -1316,7 +1430,7 @@ class CodexWidget:
         self.grip_lines = [self.canvas.create_line(0, 0, 0, 0, width=1) for _ in range(2)]
 
         self.btn_close = tk.Label(self.canvas, text=" ✕ ", cursor="hand2")
-        self.btn_close.bind("<Button-1>", lambda _event: self.close())
+        self.btn_close.bind("<Button-1>", lambda _event: self.request_close())
         self.btn_cfg = tk.Label(self.canvas, text=" ⚙ ", cursor="hand2")
         self.btn_cfg.bind("<Button-1>", lambda _event: self.open_settings())
 
@@ -1348,6 +1462,11 @@ class CodexWidget:
         self.apply_style()
         self.update_desktop_route()
         self.tick()
+        self.root.update_idletasks()
+        if self.rounded_window:
+            self.shell = WindowsShell(self)
+            self.root.bind("<Unmap>", self.on_unmap)
+        self.root.deiconify()
         self.root.after(DESKTOP_POLL_MS, self.poll_desktop_route)
 
     def tr(self, text: str) -> str:
@@ -1356,26 +1475,83 @@ class CodexWidget:
     def format_tokens(self, count: int) -> str:
         return token_text(count, self.cfg["language"])
 
+    def request_close(self):
+        if self.cfg["close_to_tray"] and self.shell:
+            if self.shell.ensure_icon():
+                self.prepare_minimize()
+                if self.settings is not None:
+                    self.settings.withdraw()
+                self.root.withdraw()
+            else:
+                # Explorer may be unavailable. Never hide the only way back.
+                self.minimize()
+            return
+        self.close()
+
+    def show_widget(self):
+        self.root.deiconify()
+        self.root.lift()
+        if self.shell:
+            self.shell.foreground(self.shell.hwnd)
+        if self.settings is not None:
+            self.settings.deiconify()
+            self.settings.lift()
+
+    def show_tray_menu(self):
+        if self.tray_menu is not None:
+            self.tray_menu.destroy()
+        menu = self.tray_menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label=self.tr("Показать виджет"), command=self.show_widget)
+        menu.add_command(label=self.tr("Настройки"), command=self.show_settings)
+        menu.add_separator()
+        menu.add_command(label=self.tr("Выход"), command=lambda: self.root.after_idle(self.close))
+        self.shell.foreground(self.shell.hwnd)
+        try:
+            menu.tk_popup(*self.root.winfo_pointerxy())
+        finally:
+            menu.grab_release()
+
+    def show_settings(self):
+        self.show_widget()
+        self.open_settings()
+
     def close(self):
         self.stop_resize_preview()
         self.commit_threshold()
         self.remember_note()
         if not self.flush_notes():
+            self.show_widget()
             messagebox.showerror(self.tr("Заметки по чату"), self.tr("Не удалось сохранить заметку. Попробуйте закрыть виджет ещё раз."), parent=self.root)
             return
         if self.desktop_backdrop is not None:
             self.desktop_backdrop.close()
+        if self.shell:
+            self.shell.close()
         self.root.destroy()
 
-    def minimize(self):
-        if self.minimized:
-            return
+    def prepare_minimize(self):
+        self.commit_threshold()
+        self.remember_note()
+        self.flush_notes()
         self.minimized = True
         if self.desktop_backdrop is not None:
             self.desktop_backdrop.close()
             self.desktop_backdrop = None
-        self.root.overrideredirect(False)
-        self.root.iconify()
+
+    def on_unmap(self, event):
+        # Windows can also minimize the widget from its taskbar button or Win+D.
+        if event.widget is self.root and not self.minimized and self.root.state() == "iconic":
+            self.prepare_minimize()
+
+    def minimize(self):
+        if self.minimized:
+            return
+        self.prepare_minimize()
+        if self.shell:
+            self.shell.show(self.shell.hwnd, 6)  # SW_MINIMIZE, preserve the native wrapper
+        else:
+            self.root.overrideredirect(False)
+            self.root.iconify()
 
     def on_restore(self, event):
         if event.widget is self.root and self.minimized and self.root.state() == "normal":
@@ -1385,7 +1561,8 @@ class CodexWidget:
         if self.root.state() != "normal" or not self.minimized:
             return
         self.minimized = False
-        self.root.overrideredirect(True)
+        if not self.shell:
+            self.root.overrideredirect(True)
         self.backdrop_key = None
         self.queue_backdrop()
 
@@ -2148,14 +2325,17 @@ class CodexWidget:
         var_auto = tk.BooleanVar(value=is_autostart_enabled())
         tk.Checkbutton(general, text=self.tr("Запускать при старте Windows"), variable=var_auto).grid(row=6, column=0, columnspan=2, sticky="w", **pad)
 
-        tk.Label(general, text=self.tr("Язык интерфейса")).grid(row=7, column=0, sticky="w", **pad)
+        var_tray = tk.BooleanVar(value=self.cfg["close_to_tray"])
+        tk.Checkbutton(general, text=self.tr("Сворачивать в трей при закрытии"), variable=var_tray,
+                       state="normal" if self.shell else "disabled").grid(row=7, column=0, columnspan=2, sticky="w", **pad)
+        tk.Label(general, text=self.tr("Язык интерфейса")).grid(row=8, column=0, sticky="w", **pad)
         language_picker = ttk.Combobox(general, values=list(LANGUAGES.values()), state="readonly")
         language_picker.current(list(LANGUAGES).index(self.cfg["language"]))
-        language_picker.grid(row=7, column=1, **pad)
+        language_picker.grid(row=8, column=1, **pad)
 
-        general.rowconfigure(8, weight=1)
+        general.rowconfigure(9, weight=1)
         updates = ttk.Frame(general)
-        updates.grid(row=9, column=0, columnspan=2, sticky="ew", **pad)
+        updates.grid(row=10, column=0, columnspan=2, sticky="ew", **pad)
         self.build_update_controls(updates)
 
         def save_and_close():
@@ -2182,6 +2362,7 @@ class CodexWidget:
             self.cfg["notification_scope"] = next(key for key, label in scope_labels.items() if label == var_scope.get())
             self.cfg["topmost"] = var_top.get()
             self.cfg["show_chat_name"] = var_name.get()
+            self.cfg["close_to_tray"] = var_tray.get()
             self.cfg["language"] = list(LANGUAGES)[language_picker.current()]
             set_autostart(var_auto.get())
             save_cfg(self.cfg)

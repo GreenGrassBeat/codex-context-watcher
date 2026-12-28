@@ -23,6 +23,8 @@ A small Windows widget that shows how much context the current Codex chat is usi
 
 Open the gear menu to set your threshold, choose whether the open chat or all recent chats can notify you, or enable launch at Windows startup. Choose English or Russian under **General → Interface language**.
 
+The **−** button minimizes the widget to the taskbar. By default, **×** exits the widget. Enable **General → Minimize to tray on close** to keep it running in the notification area instead. Click the tray icon to restore the widget, or right-click it for **Show widget**, **Settings**, and **Exit**.
+
 ## What it does
 
 - Follows the open local Codex chat automatically.
@@ -33,7 +35,7 @@ Open the gear menu to set your threshold, choose whether the open chat or all re
 - Shows the model on the right and reasoning effort below it. Changes appear when Codex logs the next turn.
 - Saves notes locally for each chat and opens its notes when you switch chats.
 - Supports custom palettes, installed fonts, background images, and optional frosted glass that blurs the windows behind the widget. Export or import a JSON theme to move your settings and background image.
-- Drag the widget to move it. Drag any edge or corner to resize it. The note field adapts to the available space. Use the minus button to minimize the widget to the taskbar. Adjust settings sliders with the mouse wheel or Left and Right when focused.
+- Drag the widget to move it. Drag any edge or corner to resize it. The note field adapts to the available space. Adjust settings sliders with the mouse wheel or Left and Right when focused.
 
 ## Local data
 

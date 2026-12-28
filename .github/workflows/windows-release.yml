@@ -41,7 +41,7 @@ jobs:
       - name: Build standalone Windows application
         run: >-
           python -m PyInstaller --clean --noconfirm --onefile --windowed
-          --noupx --name CodexContextWatcher codex_widget.pyw
+          --noupx --icon assets/CodexContextWatcher.ico --name CodexContextWatcher codex_widget.pyw
 
       - name: Attach EXE to the matching release or create a draft
         shell: bash
