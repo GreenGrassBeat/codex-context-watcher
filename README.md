@@ -1,4 +1,4 @@
-# Codex Context Watcher
+# ![Icon](assets/CodexContextWatcher.ico) Codex Context Watcher
 
 **English** · [Русский](README.ru.md)
 
