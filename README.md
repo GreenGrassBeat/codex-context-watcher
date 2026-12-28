@@ -4,7 +4,7 @@
 
 A small Windows widget that shows how much context the current Codex chat is using. Set a reminder threshold and get a Windows notification when it's time to start a new chat.
 
-![Codex Context Watcher in English, showing context usage and notes for an example chat](assets/widget-en.png)
+![Codex Context Watcher v1.2.0 showing 40% context usage, the threshold marker, GPT-6.3 Astra with Medium reasoning effort, and the chat notes field](assets/widget-en.png)
 
 ## Install
 
