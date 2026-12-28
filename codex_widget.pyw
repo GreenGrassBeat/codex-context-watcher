@@ -10,6 +10,7 @@ import zlib
 import tkinter as tk
 import webbrowser
 from math import hypot
+from operator import itemgetter
 from queue import Empty, Queue
 from threading import Thread
 from urllib.request import Request, urlopen
@@ -39,7 +40,18 @@ DESKTOP_POLL_MS = 400
 ACTIVE_SECONDS = 3600
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "CodexContextWidget"
-APP_VERSION = (1, 1, 3)
+APP_VERSION = (1, 2, 0)
+GITHUB_ICON = (
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAA"
+    "DsMAAA7DAcdvqGQAAAD8SURBVDhPlZOrjoJBDEaPRCKRSCQSieQRkEjkypU4JBLJIyCRSB4DiUQid3OaKRkmP7cvaebSfp3e"
+    "Bl5jDEzL+jFGwB7465ADMGkJNRbArYPYyhroteQlcAaOwLWDpOhcvXbbmmzYKlfl3AfmJX/3rp4HRa+dDr0P6NWLTV68wU+x"
+    "N5LIxcMFmLWWTyBHe3lRVTe71uoNLGQ4sHhubN038MFwYNhurPw3yLpFlbNNFucTOC/JCVjN7LPteoV62FwDpmFO2V8dtiPr"
+    "rORDKb+1gQ688OPoKIcmke1OOTX6qIWfxRHVwX3KCoygJg8b/R3maEdyrBOmac4PYf8DbWRWkOm59cIAAAAASUVORK5CYII="
+)
+RESIZE_CURSORS = {
+    "n": "size_ns", "s": "size_ns", "w": "size_we", "e": "size_we",
+    "nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw", "sw": "size_ne_sw",
+}
 REPOSITORY = "GreenGrassBeat/codex-context-watcher"
 REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
@@ -143,6 +155,8 @@ ENGLISH = {
     '{count} токенов': '{count} tokens',
     'Порог появится после определения окна': 'Waiting for the model’s context limit',
     'Порог перехода': 'Context threshold',
+    'Вернуть порог по умолчанию': 'Restore default threshold',
+    'Не удалось сохранить порог': 'Could not save threshold',
     'Порог перехода {count}': 'Context threshold: {count}',
     'До перехода {count}': '{count} until threshold',
     'Порог превышен на {count}': '{count} over threshold',
@@ -375,6 +389,14 @@ def load_cfg() -> dict:
             if saved.get(key) == old_default:
                 saved.pop(key)
     cfg = DEFAULT_CFG | saved
+    cfg["chat_limits"] = {}
+    for key, policy in json_object(saved.get("chat_limits")).items():
+        mode = json_object(policy).get("limit_mode")
+        if mode not in ("tokens", "percent"):
+            continue
+        value = policy.get("limit_percent" if mode == "percent" else "limit")
+        if type(value) is int and value > 0 and (mode != "percent" or value <= 100):
+            cfg["chat_limits"][key] = policy
     if not isinstance(cfg["language"], str) or cfg["language"] not in LANGUAGES:
         cfg["language"] = DEFAULT_CFG["language"]
     return cfg
@@ -593,6 +615,7 @@ class SessionLog:
     turn_has_usage: bool = False
     turn_delta: int | None = None
     compacted_at: str = ""
+    turn_context: tuple[str, str] | None = None
 
     @property
     def key(self) -> str:
@@ -629,6 +652,12 @@ class SessionLog:
         if kind == "session_meta":
             self.thread_id = payload.get("id") or self.thread_id
             self.cwd = self.cwd or payload.get("cwd") or ""
+        elif kind == "turn_context":
+            model, effort = payload.get("model"), payload.get("effort")
+            self.turn_context = (
+                model.strip() if isinstance(model, str) else "",
+                effort.strip() if isinstance(effort, str) else "",
+            )
         elif kind == "compacted":
             self.compacted_at = record.get("timestamp") or "unknown"
         elif kind == "event_msg":
@@ -779,6 +808,79 @@ def blurred_background(
     return BackgroundImage(sample_width, sample_height, pixels)
 
 
+def win_api(lib, name, result, *args):
+    function = getattr(lib, name)
+    function.argtypes = args
+    function.restype = result
+    return function
+
+
+class ResizePreview:
+    """Present the complete Tk client area and its new bounds in one Windows update."""
+
+    def __init__(self, root, corner_key, alpha):
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        gdi = ctypes.WinDLL("gdi32", use_last_error=True)
+        w = wintypes
+        api = win_api
+        ancestor = api(user, "GetAncestor", w.HWND, w.HWND, w.UINT)
+        self.owner = ancestor(root.winfo_id(), 2)  # GA_ROOT
+        create = api(user, "CreateWindowExW", w.HWND, w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD,
+                     w.INT, w.INT, w.INT, w.INT, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID)
+        self.destroy = api(user, "DestroyWindow", w.BOOL, w.HWND)
+        self.show = api(user, "ShowWindow", w.BOOL, w.HWND, w.INT)
+        self.rect = api(user, "GetWindowRect", w.BOOL, w.HWND, ctypes.POINTER(w.RECT))
+        self.get_dc = api(user, "GetDC", w.HDC, w.HWND)
+        self.release = api(user, "ReleaseDC", w.INT, w.HWND, w.HDC)
+        self.create_dc = api(gdi, "CreateCompatibleDC", w.HDC, w.HDC)
+        self.bitmap = api(gdi, "CreateCompatibleBitmap", w.HBITMAP, w.HDC, w.INT, w.INT)
+        self.select = api(gdi, "SelectObject", w.HGDIOBJ, w.HDC, w.HGDIOBJ)
+        self.delete = api(gdi, "DeleteObject", w.BOOL, w.HGDIOBJ)
+        self.delete_dc = api(gdi, "DeleteDC", w.BOOL, w.HDC)
+        self.copy = api(gdi, "BitBlt", w.BOOL, w.HDC, w.INT, w.INT, w.INT, w.INT,
+                        w.HDC, w.INT, w.INT, w.DWORD)
+        self.update = api(user, "UpdateLayeredWindow", w.BOOL, w.HWND, w.HDC, ctypes.POINTER(w.POINT),
+                          ctypes.POINTER(w.SIZE), w.HDC, ctypes.POINTER(w.POINT), w.DWORD, w.LPVOID, w.DWORD)
+        self.key = sum((v // 257) << (8 * i) for i, v in enumerate(root.winfo_rgb(corner_key)))
+        self.blend = (ctypes.c_ubyte * 4)(0, 0, round(alpha * 255), 0)
+        # Layered, click-through, non-activating tool window owned by the widget.
+        self.hwnd = create(0x80000 | 0x20 | 0x08000000 | 0x80, "STATIC", "", 0x80000000,
+                           0, 0, 0, 0, self.owner, None, None, None)
+        if not self.hwnd:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def present(self):
+        rect = wintypes.RECT()
+        if not self.rect(self.owner, ctypes.byref(rect)):
+            return False
+        position = wintypes.POINT(rect.left, rect.top)
+        size = wintypes.SIZE(rect.right - rect.left, rect.bottom - rect.top)
+        # Read only our redirected window surface, including its child controls.
+        source = self.get_dc(self.owner)
+        if not source:
+            return False
+        memory = bitmap = old = None
+        try:
+            memory = self.create_dc(source)
+            bitmap = self.bitmap(source, size.cx, size.cy) if memory else None
+            old = self.select(memory, bitmap) if bitmap else None
+            if not old or not self.copy(memory, 0, 0, size.cx, size.cy, source, 0, 0, 0xCC0020):
+                return False
+            return self.update(self.hwnd, None, position, size, memory, wintypes.POINT(),
+                               self.key, self.blend, 3)  # ULW_COLORKEY | ULW_ALPHA
+        finally:
+            if old:
+                self.select(memory, old)
+            if bitmap:
+                self.delete(bitmap)
+            if memory:
+                self.delete_dc(memory)
+            self.release(self.owner, source)
+
+    def close(self):
+        self.destroy(self.hwnd)
+
+
 class WindowsBackdrop:
     """Read only the pixels behind the widget, with its HWND excluded from composition capture."""
 
@@ -792,11 +894,7 @@ class WindowsBackdrop:
         dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
         win = wintypes
 
-        def api(lib, name, result, *args):
-            function = getattr(lib, name)
-            function.argtypes = args
-            function.restype = result
-            return function
+        api = win_api
 
         ancestor = api(user32, "GetAncestor", win.HWND, win.HWND, win.UINT)
         self.hwnd = ancestor(client_window, 2)  # GA_ROOT
@@ -1085,20 +1183,27 @@ def card_pixels(
     return bytes(rows)
 
 
-def display_backdrop(scene: BackgroundImage, width: int, height: int, radius: int, key: tuple) -> bytes:
+def display_backdrop(scene: BackgroundImage, width: int, height: int, radius: int, key: tuple,
+                     *, preview=False) -> bytes:
     # Scale the already composed scene, then clip at the actual window size.
     radius = min(radius, width // 2, height // 2)
     corners = [next(x for x in range(radius + 1) if
                     corner_distance(x, y, width, height, radius) <= radius + 0.35)
                for y in range(radius)]
-    x_offsets = [3 * min(scene.width - 1, x * scene.width // width) for x in range(width)]
+    # Build the RGB byte mapping once instead of allocating one slice per pixel per row.
+    stretch = None
+    if scene.width != width:
+        stretch = itemgetter(*(3 * (x * scene.width // width) + channel
+                               for x in range(width) for channel in range(3)))
     header = f"P6 {width} {height} 255\n".encode("ascii")
     pixels = bytearray(header)
     transparent = bytes(key)
     previous = None
     scanline = b""
+    # Bound the number of scanlines stretched during a drag, keeping corner clipping exact.
+    rows = min(scene.height, 112) if preview else scene.height
     for y in range(height):
-        source_y = y * scene.height // height
+        source_y = (y * rows // height) * scene.height // rows
         if source_y != previous:
             start = source_y * scene.width * 3
             source_row = scene.rgb[start:start + scene.width * 3]
@@ -1108,9 +1213,7 @@ def display_backdrop(scene: BackgroundImage, width: int, height: int, radius: in
                     visible if source_row[i:i + 3] == transparent else source_row[i:i + 3]
                     for i in range(0, len(source_row), 3)
                 )
-            scanline = source_row if scene.width == width else b"".join(
-                source_row[offset:offset + 3] for offset in x_offsets
-            )
+            scanline = bytes(stretch(source_row)) if stretch else source_row
             previous = source_y
         edge_y = min(y, height - 1 - y)
         clipped = corners[edge_y] if edge_y < radius else 0
@@ -1123,11 +1226,24 @@ def display_backdrop(scene: BackgroundImage, width: int, height: int, radius: in
     return bytes(pixels)
 
 
+@dataclass(frozen=True)
+class ResizeOrigin:
+    edge: str
+    pointer_x: int
+    pointer_y: int
+    left: int
+    top: int
+    width: int
+    height: int
+    manual_size: tuple[int | None, int | None]
+
+
 class CodexWidget:
     def __init__(self):
         self.cfg = load_cfg()
         self.style_cfg = self.cfg
         self.backdrop_image = None
+        self.resize_scene = None
         self.backdrop_key = None
         self.backdrop_job = None
         self.backdrop_is_preview = False
@@ -1138,6 +1254,12 @@ class CodexWidget:
         self.preview_image = None
         self.settings = None
         self.resize_origin = None
+        self.resize_preview = None
+        self.threshold_focus = None
+        self.threshold_drag = None
+        self.threshold_preview = None
+        self.threshold_job = None
+        self.threshold_popup = None
         self.manual_size = (self.cfg["width"], self.cfg["height"])
         self.lines = {}
         self.fonts = {}
@@ -1164,8 +1286,11 @@ class CodexWidget:
         self.drag_offset = (0, 0)
         self.moving_window = False
         self.selected_path: Path | None = None
+        self.selected_context = ("", "")
 
         self.root = tk.Tk()
+        # Keep the window mapped for layout and desktop capture, but hide the unfinished frame.
+        self.root.attributes("-alpha", 0.0)
         self.root.title("Codex Context Watcher")
         self.root.overrideredirect(True)
         self.root.bind("<Map>", self.on_restore)
@@ -1180,6 +1305,10 @@ class CodexWidget:
         self.labels = {
             name: self.canvas.create_text(0, 0, anchor="nw")
             for name in ("project", "chat", "stats", "budget", "details")
+        }
+        self.context_labels = {
+            name: self.canvas.create_text(0, 0, anchor="ne")
+            for name in ("budget", "details")
         }
         self.track = self.canvas.create_line(0, 0, 0, 0, width=6, capstyle="round")
         self.bar = self.canvas.create_line(0, 0, 0, 0, width=6, capstyle="round", state="hidden")
@@ -1210,6 +1339,9 @@ class CodexWidget:
         self.canvas.bind("<Button-1>", self.start_drag)
         self.canvas.bind("<B1-Motion>", self.on_drag)
         self.canvas.bind("<ButtonRelease-1>", self.end_drag)
+        self.canvas.bind("<Left>", self.step_threshold)
+        self.canvas.bind("<Right>", self.step_threshold)
+        self.canvas.bind("<Button-3>", self.threshold_menu)
         for widget in (self.btn_cfg, self.btn_close, self.btn_minimize):
             widget.bind("<Enter>", self.on_control_hover)
             widget.bind("<Leave>", self.on_control_hover)
@@ -1225,6 +1357,8 @@ class CodexWidget:
         return token_text(count, self.cfg["language"])
 
     def close(self):
+        self.stop_resize_preview()
+        self.commit_threshold()
         self.remember_note()
         if not self.flush_notes():
             messagebox.showerror(self.tr("Заметки по чату"), self.tr("Не удалось сохранить заметку. Попробуйте закрыть виджет ещё раз."), parent=self.root)
@@ -1352,24 +1486,185 @@ class CodexWidget:
         self.update_note_caption()
         return True
 
-    def on_resize_grip(self, event) -> bool:
-        return event.x >= self.canvas.winfo_width() - 24 and event.y >= self.canvas.winfo_height() - 24
+    def resize_edge(self, event) -> str:
+        width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+        dx, dy = min(event.x, width - 1 - event.x), min(event.y, height - 1 - event.y)
+        horizontal = "w" if event.x < width / 2 else "e"
+        vertical = "n" if event.y < height / 2 else "s"
+        if max(dx, dy) < 24:
+            return vertical + horizontal
+        if dx < 12:
+            return horizontal
+        return vertical if dy < 12 else ""
+
+    def threshold_policy(self, session):
+        if not session:
+            return self.cfg
+        if self.threshold_preview and self.threshold_preview[0] == session.key:
+            return self.threshold_preview[1]
+        return self.cfg["chat_limits"].get(session.key, self.cfg)
+
+    def on_scale(self, event):
+        session = self.selected_session()
+        if not session or not session.capacity:
+            return False
+        start, y, end, _ = self.canvas.coords(self.track)
+        return start - 6 <= event.x <= end + 6 and abs(event.y - y) <= 9
+
+    def preview_threshold(self, session, value):
+        mode = self.threshold_policy(session)["limit_mode"]
+        maximum = 100 if mode == "percent" else session.capacity
+        field = "limit_percent" if mode == "percent" else "limit"
+        policy = {"limit_mode": mode, field: max(1, min(maximum, value))}
+        self.threshold_preview = (session.key, policy)
+        self.render_selected()
+
+    def commit_threshold(self):
+        if self.threshold_job is not None:
+            self.root.after_cancel(self.threshold_job)
+            self.threshold_job = None
+        if self.threshold_preview is None:
+            return
+        key, policy = self.threshold_preview
+        self.threshold_preview = None
+        limits = self.cfg["chat_limits"].copy()
+        if policy is None:
+            limits.pop(key, None)
+        else:
+            limits[key] = policy
+        try:
+            save_cfg(self.cfg | {"chat_limits": limits})
+            self.cfg["chat_limits"] = limits
+        except OSError as exc:
+            messagebox.showerror(self.tr("Не удалось сохранить порог"), str(exc), parent=self.root)
+        self.render_selected()
+
+    def threshold_menu(self, event):
+        if self.threshold_drag or not self.on_scale(event):
+            return
+        self.commit_threshold()
+        key = self.selected_session().key
+
+        def reset():
+            self.threshold_preview = (key, None)
+            self.commit_threshold()
+
+        if self.threshold_popup is not None:
+            self.threshold_popup.destroy()
+        menu = self.threshold_popup = tk.Menu(self.canvas, tearoff=False)
+        menu.add_command(label=self.tr("Вернуть порог по умолчанию"), command=reset,
+                         state="normal" if key in self.cfg["chat_limits"] else "disabled")
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def step_threshold(self, event):
+        session = self.selected_session()
+        if self.threshold_drag or not session or not session.capacity or session.key != self.threshold_focus:
+            return
+        policy = self.threshold_policy(session)
+        percent = policy["limit_mode"] == "percent"
+        value = policy["limit_percent"] if percent else min(session.capacity, policy["limit"])
+        step = 1 if percent else 1000
+        self.preview_threshold(session, value + (step if event.keysym == "Right" else -step))
+        if self.threshold_job is not None:
+            self.root.after_cancel(self.threshold_job)
+        self.threshold_job = self.root.after(400, self.commit_threshold)
+        return "break"
+
+    def drag_threshold(self, event):
+        session = self.selected_session()
+        key, offset = self.threshold_drag
+        if not session or session.key != key or key != self.threshold_focus or not session.capacity:
+            return
+        start, _, end, _ = self.canvas.coords(self.track)
+        fraction = (event.x - offset - start) / (end - start)
+        if self.threshold_policy(session)["limit_mode"] == "percent":
+            value = round(fraction * 100)
+        else:
+            value = session.capacity if fraction >= 1 else round(fraction * session.capacity / 1000) * 1000
+        self.preview_threshold(session, value)
 
     def update_resize_cursor(self, event):
-        self.canvas.configure(cursor="size_nw_se" if self.on_resize_grip(event) else "")
+        cursor = "size_we" if self.on_scale(event) else RESIZE_CURSORS.get(self.resize_edge(event), "")
+        self.canvas.configure(cursor=cursor)
 
     def start_drag(self, event):
-        if self.on_resize_grip(event):
-            self.resize_origin = (event.x_root, event.y_root, self.canvas.winfo_width(), self.canvas.winfo_height())
+        self.commit_threshold()
+        self.threshold_focus = None
+        if self.on_scale(event):
+            self.canvas.focus_force()
+            self.threshold_focus = self.selected_session().key
+            mark = self.canvas.coords(self.threshold_mark)[0]
+            grab = self.canvas.itemcget(self.threshold_mark, "state") == "normal" and abs(mark - event.x) <= 6
+            self.threshold_drag = (self.threshold_focus, event.x - mark if grab else 0)
+            if not grab:
+                self.drag_threshold(event)
+            return
+        edge = self.resize_edge(event)
+        if edge:
+            if self.backdrop_job is not None:
+                self.root.after_cancel(self.backdrop_job)
+                self.backdrop_job = None
+            self.resize_origin = ResizeOrigin(
+                edge, event.x_root, event.y_root, self.root.winfo_x(), self.root.winfo_y(),
+                self.canvas.winfo_width(), self.canvas.winfo_height(), self.manual_size,
+            )
         else:
             self.moving_window = True
             self.drag_offset = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
 
+    def start_resize_preview(self):
+        if not self.rounded_window:
+            return
+        try:
+            self.resize_preview = ResizePreview(self.root, self.corner_key, self.style_cfg["alpha"])
+            if self.resize_preview.present():
+                self.resize_preview.show(self.resize_preview.hwnd, 4)  # SW_SHOWNOACTIVATE
+                self.root.attributes("-alpha", 0.0)
+                return
+        except (OSError, AttributeError):
+            pass
+        self.stop_resize_preview()
+
+    def stop_resize_preview(self):
+        if self.resize_preview is not None:
+            self.root.attributes("-alpha", float(self.style_cfg["alpha"]))
+            self.resize_preview.close()
+            self.resize_preview = None
+
     def on_drag(self, event):
+        if self.threshold_drag:
+            self.drag_threshold(event)
+            return
         if self.resize_origin is not None:
-            x, y, width, height = self.resize_origin
-            self.manual_size = (width + event.x_root - x, height + event.y_root - y)
-            self.layout_card()
+            start = self.resize_origin
+            if self.manual_size == start.manual_size and self.resize_preview is None:
+                self.start_resize_preview()
+            width, height = start.manual_size
+            if start.edge not in ("n", "s"):
+                dx = event.x_root - start.pointer_x
+                width = start.width + (-dx if "w" in start.edge else dx)
+            if start.edge not in ("e", "w"):
+                dy = event.y_root - start.pointer_y
+                height = start.height + (-dy if "n" in start.edge else dy)
+            self.manual_size = (width, height)
+            try:
+                self.layout_card()
+                self.root.update_idletasks()
+                if self.resize_preview and self.note_editor.winfo_ismapped():
+                    # Tk Text can reuse stale pixels when its parent moves and resizes
+                    # together. Repaint the entire editor before capturing this frame.
+                    editor = self.note_editor
+                    editor.event_generate("<Expose>", x=0, y=0, width=editor.winfo_width(),
+                                          height=editor.winfo_height(), count=0)
+                    editor.update_idletasks()
+                if self.resize_preview and not self.resize_preview.present():
+                    self.stop_resize_preview()
+            except Exception:
+                self.stop_resize_preview()
+                raise
         else:
             x = event.x_root - self.drag_offset[0]
             y = event.y_root - self.drag_offset[1]
@@ -1377,36 +1672,57 @@ class CodexWidget:
             if self.style_cfg["card_blur"]:
                 self.queue_backdrop()
 
-    def end_drag(self, _event):
+    def end_drag(self, event):
+        if self.threshold_drag:
+            self.threshold_drag = None
+            self.commit_threshold()
+            self.update_resize_cursor(event)
+            return
         if self.resize_origin is not None:
-            _, _, width, height = self.resize_origin
-            dimensions = (int(self.canvas.cget("width")), int(self.canvas.cget("height")))
-            if dimensions != (width, height):
-                self.manual_size = dimensions
-                self.cfg["width"], self.cfg["height"] = dimensions
+            # A fast release can precede the final Configure event and its size constraints.
+            self.root.update_idletasks()
+            start = self.resize_origin
+            w, h = int(self.canvas.cget("width")), int(self.canvas.cget("height"))
+            self.manual_size = (
+                w if w != start.width and start.edge not in ("n", "s") else start.manual_size[0],
+                h if h != start.height and start.edge not in ("e", "w") else start.manual_size[1],
+            )
+            self.cfg["width"], self.cfg["height"] = self.manual_size
             self.resize_origin = None
+            # Hand sizing back to the canvas for automatic changes in content height.
+            self.root.geometry("")
+            self.layout_card()
+            self.update_resize_cursor(event)
             self.queue_backdrop()
         elif self.moving_window:
             self.moving_window = False
             if self.style_cfg["card_blur"]:
                 self.queue_backdrop()
+        self.root.update_idletasks()
+        self.stop_resize_preview()
         self.cfg["x"] = self.root.winfo_x()
         self.cfg["y"] = self.root.winfo_y()
         save_cfg(self.cfg)
 
     def on_canvas_resize(self, _event):
+        if self.resize_origin is not None:
+            return  # The drag already laid out the entire target frame.
         self.layout_card()
         self.queue_backdrop()
 
     def queue_backdrop(self):
-        moving = self.moving_window
-        preview = self.resize_origin is not None or moving
+        if self.resize_origin is not None:
+            return
+        preview = self.moving_window
         if self.backdrop_job is not None:
             if preview and self.backdrop_is_preview:
                 return
             self.root.after_cancel(self.backdrop_job)
         self.backdrop_is_preview = preview
-        delay = 16 if moving else 0 if preview else 55
+        if self.backdrop_image is None:
+            self.backdrop_job = self.root.after_idle(self.render_backdrop)
+            return
+        delay = 16 if preview else 55
         self.backdrop_job = self.root.after(delay, self.render_backdrop)
 
     def background(self, filename: str) -> BackgroundImage | None:
@@ -1426,11 +1742,11 @@ class CodexWidget:
             self.image_cache[key] = image
         return self.image_cache[key]
 
-    def render_backdrop(self):
+    def render_backdrop(self, size=None):
         self.backdrop_job = None
         if self.minimized:
             return
-        width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+        width, height = size or (self.canvas.winfo_width(), self.canvas.winfo_height())
         if min(width, height) <= 2 * CARD_INSET:
             return
         cfg = self.style_cfg
@@ -1442,7 +1758,14 @@ class CodexWidget:
         desktop = None
         glass_tint = cfg["glass_tint"]
         uses_glass = self.rounded_window and card_blur > 0 and cfg["card_opacity"] < 1 and glass_tint < 1
-        if uses_glass:
+        if self.resize_origin is not None and self.resize_scene is not None:
+            # Reuse the unclipped background. Reclip the corners at the target size.
+            key_color = tuple(value // 257 for value in self.root.winfo_rgb(self.corner_key))
+            data = display_backdrop(self.resize_scene, width, height, radius if self.rounded_window else 0,
+                                    key_color, preview=True)
+            self.set_backdrop(data, None)
+            return
+        if uses_glass and self.resize_origin is None:
             self.backdrop_is_preview = preview
             self.backdrop_job = self.root.after(30 if preview else 135, self.render_backdrop)
             try:
@@ -1490,13 +1813,24 @@ class CodexWidget:
             if card_blur and desktop is None:
                 rgb = blur_rgb(rgb, sample_width, sample_height, max(1, round(card_blur * scale * 0.7)))
             scene = BackgroundImage(sample_width, sample_height, rgb)
+            self.resize_scene = scene
             data = display_backdrop(scene, width, height, radius if self.rounded_window else 0, colors[-1])
         else:
+            self.resize_scene = None
             data = card_pixels(width, height, colors, radius, self.rounded_window,
                                card_opacity, image, dimming, framing)
-        self.backdrop_image = tk.PhotoImage(master=self.root, data=data, format="PPM")
-        self.canvas.itemconfigure(self.backdrop_item, image=self.backdrop_image)
+        self.set_backdrop(data, key)
+
+    def set_backdrop(self, data, key):
+        first_frame = self.backdrop_image is None
+        image = tk.PhotoImage(master=self.root, data=data, format="PPM")
+        self.canvas.itemconfigure(self.backdrop_item, image=image)
+        self.backdrop_image = image
         self.backdrop_key = key
+        if first_frame:
+            # Flush the canvas before a recurring glass refresh can delay the first paint.
+            self.root.update_idletasks()
+            self.root.attributes("-alpha", float(self.style_cfg["alpha"]))
 
     def on_control_hover(self, event):
         widget = event.widget
@@ -1512,7 +1846,8 @@ class CodexWidget:
         cfg = self.style_cfg
         bg, ink, muted, control = (cfg[key] for key in ("bg_color", "text_color", "muted_color", "control_color"))
         font, size = cfg["font_family"], cfg["font_size"]
-        self.root.attributes("-alpha", float(cfg["alpha"]))
+        if self.backdrop_image is not None:
+            self.root.attributes("-alpha", float(cfg["alpha"]))
         self.root.attributes("-topmost", bool(cfg["topmost"]))
         # Reserve a color absent from the editable palette for Windows color-key clipping.
         palette = {str(cfg[key]).lower() for key in PALETTES["Закат"]}
@@ -1533,6 +1868,8 @@ class CodexWidget:
             if current is None or current[0] != spec:
                 self.fonts[name] = (spec, tkfont.Font(self.root, font=spec))
                 self.canvas.itemconfigure(self.labels[name], font=self.fonts[name][1])
+                if name in self.context_labels:
+                    self.canvas.itemconfigure(self.context_labels[name], font=self.fonts[name][1])
 
         self.canvas.itemconfigure(self.note_caption, font=self.fonts["budget"][1], fill=muted)
         self.note_editor.configure(
@@ -1558,20 +1895,38 @@ class CodexWidget:
         requested_width, requested_height = self.manual_size
         preferred_width = max(min_width, requested_width or 0)
         preferred_width = min(preferred_width, max(min_width, self.root.winfo_screenwidth()))
-        # Position controls against the allocated canvas, after Configure reports the new size.
-        width = self.canvas.winfo_width() if self.canvas.winfo_ismapped() else preferred_width
+        start = self.resize_origin
+        allocated = not start and self.canvas.winfo_ismapped()
+        width = self.canvas.winfo_width() if allocated else preferred_width
 
         y = 16
         label_positions = {}
+        model, effort = self.selected_context
+        if model.startswith("gpt-"):
+            version, _, variant = model[4:].partition("-")
+            model = f"GPT-{version} {variant.replace('-', ' ').title()}".strip()
+        context = {"budget": model, "details": effort.capitalize() if effort != "xhigh" else "Extra High"}
         for name, gap in (("project", 7), ("chat", 8), ("stats", 22), ("budget", 6), ("details", 0)):
             text, color = self.lines[name]
             item = self.labels[name]
-            if not text:
-                self.canvas.itemconfigure(item, state="hidden")
-                continue
             font = self.fonts[name][1]
             is_project = name == "project"
             available = max(1, width - 2 * margin - (header_width if is_project else 0))
+            right = context.get(name)
+            if right:
+                limit = available // 2 if text else available
+                while len(right) > 1 and font.measure(right) > limit:
+                    right = shorten(right, len(right) - 1)
+                self.canvas.coords(self.context_labels[name], width - margin, y)
+                self.canvas.itemconfigure(self.context_labels[name], text=right, fill=cfg["muted_color"], state="normal")
+                available -= font.measure(right) + 12
+            elif name in self.context_labels:
+                self.canvas.itemconfigure(self.context_labels[name], state="hidden")
+            if not text:
+                self.canvas.itemconfigure(item, state="hidden")
+                if right:
+                    y += font.metrics("linespace") + gap
+                continue
             fit = text
             if not is_project:
                 while len(fit) > 1 and font.measure(fit) > available:
@@ -1597,9 +1952,7 @@ class CodexWidget:
 
         preferred_height = max(min_height, requested_height or 0)
         preferred_height = min(preferred_height, max(min_height, self.root.winfo_screenheight()))
-        if (int(self.canvas.cget("width")), int(self.canvas.cget("height"))) != (preferred_width, preferred_height):
-            self.canvas.configure(width=preferred_width, height=preferred_height)
-        height = self.canvas.winfo_height() if self.canvas.winfo_ismapped() else preferred_height
+        height = self.canvas.winfo_height() if allocated else preferred_height
 
         x = width - margin
         for widget, item in controls:
@@ -1619,6 +1972,15 @@ class CodexWidget:
         scale_y = label_positions["stats"] + self.fonts["stats"][1].metrics("linespace") + 8
         self.render_scale(margin + 3, width - margin - 4, scale_y)
 
+        target = (preferred_width, preferred_height)
+        if (int(self.canvas.cget("width")), int(self.canvas.cget("height"))) != target:
+            if start:
+                self.render_backdrop(target)
+                left = start.left + start.width - width if "w" in start.edge else start.left
+                top = start.top + start.height - height if "n" in start.edge else start.top
+                self.root.geometry(f"{width}x{height}+{left}+{top}")
+            self.canvas.configure(width=preferred_width, height=preferred_height)
+
     def selected_session(self) -> SessionLog | None:
         return self.logs.get(self.selected_path)
 
@@ -1630,7 +1992,7 @@ class CodexWidget:
         session = self.selected_session()
         capacity = session.capacity if session else None
         tokens = session.tokens if session else None
-        limit = notification_limit(self.cfg, capacity)
+        limit = notification_limit(self.threshold_policy(session), capacity)
         used = min(1, tokens / capacity) if tokens is not None and capacity else 0
         cfg = self.style_cfg
         self.canvas.coords(self.track, start, y, end, y)
@@ -1644,7 +2006,8 @@ class CodexWidget:
         if capacity and limit is not None and limit <= capacity:
             x = start + round((end - start) * limit / capacity)
             self.canvas.coords(self.threshold_mark, x, y - 5, x, y + 5)
-            self.canvas.itemconfigure(self.threshold_mark, fill=cfg["text_color"], state="normal")
+            custom = self.threshold_policy(session) is not self.cfg
+            self.canvas.itemconfigure(self.threshold_mark, fill=cfg["text_color"], width=4 if custom else 2, state="normal")
         else:
             self.canvas.itemconfigure(self.threshold_mark, state="hidden")
 
@@ -1673,7 +2036,8 @@ class CodexWidget:
             return
 
         tokens, capacity = session.tokens, session.capacity
-        limit = notification_limit(self.cfg, capacity)
+        policy = self.threshold_policy(session)
+        limit = notification_limit(policy, capacity)
         over = tokens is not None and limit is not None and tokens >= limit
         project, chat_name = self.display_names(session)
         if tokens is None:
@@ -1685,6 +2049,9 @@ class CodexWidget:
 
         if limit is None:
             budget = self.tr("Порог появится после определения окна")
+        elif self.threshold_preview and self.threshold_preview[0] == session.key:
+            value = f"{policy['limit_percent']}%" if policy["limit_mode"] == "percent" else str(limit)
+            budget = self.tr("Порог перехода {count}").format(count=value)
         elif tokens is None:
             budget = self.tr("Порог перехода {count}").format(count=self.format_tokens(limit))
         elif tokens < limit:
@@ -1880,7 +2247,9 @@ class CodexWidget:
 
         check = ttk.Button(actions, text=self.tr("Проверить обновления"), command=start_check)
         check.pack(side="left")
-        ttk.Button(actions, text="GitHub", command=lambda: webbrowser.open(REPOSITORY_URL)).pack(side="left", padx=(8, 0))
+        self.github_icon = tk.PhotoImage(master=parent, data=GITHUB_ICON)
+        ttk.Button(actions, text="GitHub", image=self.github_icon, compound="left",
+                   command=lambda: webbrowser.open(REPOSITORY_URL)).pack(side="left", padx=(8, 0))
         parent.bind("<Destroy>", cancel_check)
 
     def build_theme_editor(self, parent, background_tab, theme_tools):
@@ -2395,12 +2764,18 @@ class CodexWidget:
         else:
             selected = None
         self.selected_path = selected.path if selected else None
+        # A newer segment can already have a model before its first token measurement.
+        latest_context = max(
+            (log for log in logs.values() if selected and log.key == selected.key and log.turn_context),
+            key=lambda log: rollout_order(log.path, stamps[log.path]), default=None,
+        )
+        self.selected_context = latest_context.turn_context if latest_context else ("", "")
+        if self.threshold_focus and (not selected or selected.key != self.threshold_focus):
+            self.threshold_focus = None
+            self.commit_threshold()
 
     def check_notifications(self):
         scope = self.cfg["notification_scope"]
-        mode = self.cfg["limit_mode"]
-        level = self.cfg["limit_percent"] if mode == "percent" else self.cfg["limit"]
-        policy_key = f"{mode}:{level}"
         for session in self.thread_sessions.values():
             if scope == "selected":
                 if session.path != self.selected_path:
@@ -2408,9 +2783,15 @@ class CodexWidget:
             elif session.path not in self.recent_paths:
                 continue
             tokens, capacity = session.tokens, session.capacity
-            limit = notification_limit(self.cfg, capacity)
+            if self.threshold_preview and self.threshold_preview[0] == session.key:
+                continue
+            policy = self.threshold_policy(session)
+            limit = notification_limit(policy, capacity)
             if tokens is None or limit is None or tokens < limit:
                 continue
+            mode = policy["limit_mode"]
+            level = policy["limit_percent"] if mode == "percent" else policy["limit"]
+            policy_key = f"{mode}:{level}"
             previous = json_object(self.notifications.get(session.key))
             previous_tokens = previous.get("tokens")
             if (previous.get("policy") == policy_key and type(previous_tokens) is int

@@ -17,12 +17,14 @@ Open the gear menu to set your threshold, choose whether the open chat or all re
 ## What it does
 
 - Follows the open local Codex chat automatically.
-- Shows the project, chat title, context usage, and how far you are from your threshold. Set the threshold in tokens or as a percentage of the model's context window.
+- Shows the project, chat title, context usage, and how far you are from your threshold. Set the default threshold in tokens or as a percentage of the model's context window.
+- Click the bar or drag the marker to set a threshold for this chat. After clicking, use ← or → to adjust it by 1,000 tokens or one percentage point. A thicker marker indicates a custom threshold. The widget saves the value and units per chat and uses them for notifications. Right-click the bar and choose **Restore default threshold** to follow the general settings again.
 - Sends Windows notifications at your threshold and at additional token intervals. Choose the open chat or all recent chats. Notification history survives restarts.
 - Shows the context change for the last completed turn and the last compaction when recorded in the session log.
+- Shows the model on the right and reasoning effort below it. Changes appear when Codex logs the next turn.
 - Saves notes locally for each chat and opens its notes when you switch chats.
 - Supports custom palettes, installed fonts, background images, and optional frosted glass that blurs the windows behind the widget. Export or import a JSON theme to move your settings and background image.
-- Drag the widget to move it. Drag the bottom-right corner to resize it. The note field adapts to the available space. Use the minus button to minimize the widget to the taskbar. Adjust settings sliders with the mouse wheel or Left and Right when focused.
+- Drag the widget to move it. Drag any edge or corner to resize it. The note field adapts to the available space. Use the minus button to minimize the widget to the taskbar. Adjust settings sliders with the mouse wheel or Left and Right when focused.
 
 ## Local data
 
