@@ -1,4 +1,5 @@
-# ![Icon](assets/CodexContextWatcher.ico) Codex Context Watcher
+<p align="center"><img src="assets/CodexContextWatcher.ico" alt="Иконка приложения" width="128" /></p>
+<h3 align="center">Codex Context Watcher</h3>
 
 **English** · [Русский](README.ru.md)
 
