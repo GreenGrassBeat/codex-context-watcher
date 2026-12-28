@@ -40,7 +40,7 @@ DESKTOP_POLL_MS = 400
 ACTIVE_SECONDS = 3600
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "CodexContextWidget"
-APP_VERSION = (1, 2, 0)
+APP_VERSION = (1, 2, 1)
 GITHUB_ICON = (
     "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAA"
     "DsMAAA7DAcdvqGQAAAD8SURBVDhPlZOrjoJBDEaPRCKRSCQSieQRkEjkypU4JBLJIyCRSB4DiUQid3OaKRkmP7cvaebSfp3e"
@@ -55,7 +55,7 @@ RESIZE_CURSORS = {
 REPOSITORY = "GreenGrassBeat/codex-context-watcher"
 REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
-RELEASE_ASSET = "codex_widget.pyw"
+RELEASE_ASSET = "CodexContextWatcher.exe" if getattr(sys, "frozen", False) else "codex_widget.pyw"
 
 CORNER_KEY = "#010002"
 CARD_INSET = 7
